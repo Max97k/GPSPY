@@ -1,9 +1,17 @@
 package com.gpsspy.gpstracker.di
 
 import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.preferencesDataStoreFile
+import androidx.room3.Room
+import androidx.sqlite.driver.AndroidSQLiteDriver
 import com.gpsspy.gpstracker.data.database.AppDatabase
 import com.gpsspy.gpstracker.data.database.LocationDao
+import com.gpsspy.gpstracker.data.database.routine.RoutineAnalysisDao
 import com.gpsspy.gpstracker.data.preferences.SettingsRepository
+import com.gpsspy.gpstracker.service.GnssStatusManager
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -18,7 +26,14 @@ object AppModule {
     @Provides
     @Singleton
     fun provideAppDatabase(@ApplicationContext context: Context): AppDatabase {
-        return AppDatabase.getDatabase(context)
+        return Room.databaseBuilder(
+            context.applicationContext,
+            AppDatabase::class.java,
+            AppDatabase.DATABASE_NAME
+        )
+            .setDriver(AndroidSQLiteDriver())
+            .addMigrations(AppDatabase.MIGRATION_2_3)
+            .build()
     }
 
     @Provides
@@ -29,20 +44,28 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideRoutineAnalysisDao(database: AppDatabase): com.gpsspy.gpstracker.data.database.routine.RoutineAnalysisDao {
+    fun provideRoutineAnalysisDao(database: AppDatabase): RoutineAnalysisDao {
         return database.routineAnalysisDao()
     }
 
     @Provides
     @Singleton
-    fun provideSettingsRepository(@ApplicationContext context: Context): SettingsRepository {
-        return SettingsRepository(context)
+    fun providePreferencesDataStore(@ApplicationContext context: Context): DataStore<Preferences> {
+        return PreferenceDataStoreFactory.create(
+            produceFile = { context.preferencesDataStoreFile(SettingsRepository.DATASTORE_NAME) }
+        )
     }
 
     @Provides
     @Singleton
-    fun provideGnssStatusManager(@ApplicationContext context: Context): com.gpsspy.gpstracker.service.GnssStatusManager {
-        return com.gpsspy.gpstracker.service.GnssStatusManager(context)
+    fun provideSettingsRepository(dataStore: DataStore<Preferences>): SettingsRepository {
+        return SettingsRepository(dataStore)
+    }
+
+    @Provides
+    @Singleton
+    fun provideGnssStatusManager(@ApplicationContext context: Context): GnssStatusManager {
+        return GnssStatusManager(context)
     }
 }
 

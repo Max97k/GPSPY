@@ -2,7 +2,7 @@
 
 > **Repository:** `Max97k/GPSPY`  
 > **Default Branch:** `main`  
-> **Primary Technology Stack:** Kotlin (JVM 17), Android SDK 37, Jetpack Compose, Dagger-Hilt 2.50, Room 2.6.1 (KSP), Wear OS Compose, Play Services Location  
+> **Primary Technology Stack:** Kotlin 2.5.0 (JVM 17), AGP 9.5.2, Gradle 9.9.3, Android SDK 37.2 (`minSdk = 37`, `targetSdk = 37`), Jetpack Compose (BOM `2026.11.01`), Dagger-Hilt 2.61, Room 3.0.3 (`androidx.room3` + `AndroidSQLiteDriver`, KSP 2.3.15), Wear Compose Material 3 (`1.7.0`) + `wear-ongoing` 1.1.1, Play Services Location & Wearable  
 > **Visibility:** Public  
 
 ---
@@ -20,26 +20,26 @@
 |                                                                             |
 |  +------------------------+                     +------------------------+  |
 |  |     :app (Mobile)      |                     |      :wear (Watch)     |  |
-|  |  - MainActivity        |  DataClient Sync    |  - MainActivity        |  |
-|  |  - Jetpack Compose M3  |<===================>|  - Wear Compose UI     |  |
-|  |  - Dagger-Hilt DI      |  (Play Services)    |  - WearLocationService |  |
-|  |  - Routine Analyzer    |                     |  - ConnectionMonitor   |  |
+|  |  - MainActivity        |  DataClient / Asset |  - MainActivity        |  |
+|  |  - Jetpack Compose M3  |<===================>|  - DashboardViewModel  |  |
+|  |  - Dagger-Hilt DI      |  & MessageClient    |  - WearLocationService |  |
+|  |  - Routine Analyzer    |                     |  - OfflineTrackSyncer  |  |
 |  +------------------------+                     +------------------------+  |
 |               |                                              |              |
 |               v                                              v              |
 |  +-----------------------------------------------------------------------+  |
 |  |                           Location Engine                             |  |
-|  |  - Foreground LocationTrackingService (Foreground Service Type)       |  |
+|  |  - Foreground LocationTrackingService (Channel + TrackingStateRepo)   |  |
 |  |  - FusedLocationProviderClient + Native GnssStatus                    |  |
-|  |  - Activity Recognition Transition API (STILL, WALKING, IN_VEHICLE)   |  |
+|  |  - Activity Recognition Transition API (RoutineStateMachine)          |  |
 |  +-----------------------------------------------------------------------+  |
 |                                       |                                     |
 |                                       v                                     |
 |  +-----------------------------------------------------------------------+  |
 |  |                         Data & Export Layer                           |  |
-|  |  - Room Database (Locations, Trajectories, Routines) via KSP          |  |
-|  |  - GpxGenerator & GpxExportHelper (GPX 1.1 3D streaming XML & time)   |  |
-|  |  - DataStore Preferences (Configuration & Sensor calibration)        |  |
+|  |  - Room 3 Database (AppDatabase v3, MIGRATION_2_3) via KSP            |  |
+|  |  - GpxGenerator / GpxExportHelper / RoutineExportHelper (FileProvider)|  |
+|  |  - DataStore Preferences (Settings, activeSessionId, calibration)     |  |
 |  +-----------------------------------------------------------------------+  |
 |                                                                             |
 +-----------------------------------------------------------------------------+
@@ -49,17 +49,22 @@
 | Path | Purpose / Description |
 |---|---|
 | `app/src/main/java/com/gpsspy/gpstracker/` | Mobile application root package. |
-| `app/.../MainActivity.kt` | Main entrypoint for phone UI with Compose navigation. |
-| `app/.../service/LocationTrackingService.kt` | Foreground tracking service handling high-accuracy location stream and battery throttling. |
-| `app/.../service/RoutineAnalysisManager.kt` | Routine classification engine (identifying Home, Work, Moving, Outdoor Stay). |
-| `app/.../service/ActivityUpdateReceiver.kt` | Broadcast receiver handling Activity Recognition transitions. |
-| `app/.../utils/GpxGenerator.kt` | GPX 1.1 XML file builder for track logging and elevation analysis. |
-| `app/.../utils/GpxExportHelper.kt` | Helper for streaming GPX 1.1 file generation and sharing via FileProvider. |
-| `app/src/test/.../` | Unit tests: `GpxGeneratorTest.kt`, `BenchmarkTest.kt`, `GpxExportBenchmarkTest.kt`. |
-| `wear/src/main/java/com/gpsspy/gpstracker/` | Wear OS standalone companion app. |
-| `wear/.../service/WearLocationService.kt` | Wearable background location recorder and telemetry provider. |
+| `app/.../MainActivity.kt` | Main entrypoint for phone UI with Compose navigation and optional foreground-only permission flow. |
+| `app/.../service/LocationTrackingService.kt` | Foreground tracking service with sequential `Channel` processing, `START_STICKY` recovery, and `IMPORTANCE_LOW` notification. |
+| `app/.../service/TrackingStateRepository.kt` | Singleton DI state holder for live tracking status and location. |
+| `app/.../service/RoutineAnalysisManager.kt` | Activity Recognition Transition API manager with `Mutex`-guarded state updates. |
+| `app/.../service/RoutineStateMachine.kt` | Pure Kotlin 5-minute stationary debounce and Haversine geofence classifier. |
+| `app/.../service/ActivityUpdateReceiver.kt` | `goAsync()` broadcast receiver handling `ActivityTransitionResult`. |
+| `app/.../service/WatchSyncService.kt` | Hilt-injected `WearableListenerService` handling remote control messages and `/offline-track/*` Asset imports. |
+| `app/.../utils/GpxGenerator.kt` & `GpxExportHelper.kt` | Streaming batched GPX 1.1 XML builder and `FileProvider` share helper. |
+| `app/.../utils/RoutineExportHelper.kt` | `FileProvider` JSON routine export helper. |
+| `app/.../utils/OfflineTrackParser.kt` | Pure Kotlin JSONL parser for Wear offline track batches. |
+| `app/src/test/.../` | Unit tests: `GpxGeneratorTest.kt`, `RoutineStateMachineTest.kt`, `OfflineTrackParserTest.kt`. |
+| `wear/src/main/java/com/gpsspy/gpstracker/` | Wear OS standalone companion app (`TransformingLazyColumn` + `DashboardViewModel`). |
+| `wear/.../service/WearLocationService.kt` | Wearable foreground location recorder with `OngoingActivity` and JSONL offline buffering. |
+| `wear/.../service/WearOfflineTrackStore.kt` & `WearOfflineTrackSyncer.kt` | Local JSONL track store and Wearable Asset batch uploader. |
+| `gradle/libs.versions.toml` | Centralized Gradle Version Catalog. |
 | `upload_aab_to_play_store.py` | Google Play Console automated AAB deployment script. |
-| `build.gradle.kts` / `settings.gradle.kts` | Root Gradle build and module configuration scripts. |
 
 ---
 
@@ -67,8 +72,8 @@
 
 ### 2.1 Prerequisites & Environment Setup
 - **JDK:** OpenJDK 17 or higher (`JAVA_HOME` configured).
-- **Android SDK:** `compileSdk = 37`, `minSdk = 37`, `targetSdk = 37`.
-- **Gradle:** Gradle 8.x (managed via Gradle Wrapper `./gradlew`).
+- **Android SDK:** `compileSdk 37.2`, `minSdk = 37`, `targetSdk = 37`.
+- **Gradle:** Gradle `9.9.3` (managed via Gradle Wrapper `./gradlew`).
 
 ### 2.2 Build & Compilation Commands
 ```bash
@@ -84,11 +89,13 @@
 
 ### 2.3 Verification & Testing Suite
 ```bash
-# Run all unit and benchmark tests
+# Run all unit tests
 ./gradlew testDebugUnitTest
 
-# Run specific GPX generator unit tests
+# Run specific unit tests
 ./gradlew :app:testDebugUnitTest --tests "com.gpsspy.gpstracker.utils.GpxGeneratorTest"
+./gradlew :app:testDebugUnitTest --tests "com.gpsspy.gpstracker.service.RoutineStateMachineTest"
+./gradlew :app:testDebugUnitTest --tests "com.gpsspy.gpstracker.utils.OfflineTrackParserTest"
 
 # Run Android Lint quality checks
 ./gradlew lint
@@ -104,17 +111,17 @@
 ## 3. Coding Standards & Conventions
 
 ### 3.1 Code Style & Idioms
-- **Kotlin Standard:** Kotlin 2.0+ idioms, immutable data classes, coroutines with structured concurrency (`viewModelScope`, `lifecycleScope`).
-- **Dependency Injection:** Use Dagger-Hilt (`@AndroidEntryPoint`, `@HiltViewModel`, `@Inject`).
-- **Modern Jetpack Compose:** Material 3 declarative UI patterns without direct View hierarchy manipulation.
+- **Kotlin Standard:** Kotlin 2.5+ idioms, immutable data classes, coroutines with structured concurrency (`viewModelScope`, `lifecycleScope`), `compilerOptions` DSL.
+- **Dependency Injection:** Use Dagger-Hilt (`@AndroidEntryPoint`, `@HiltViewModel`, `@Inject`) with `androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel`.
+- **Modern Jetpack Compose:** Material 3 declarative UI patterns (`SliderState`, `TextFieldState`, `TransformingLazyColumn` on Wear) without direct View hierarchy manipulation.
 
 ### 3.2 File & Module Organization
-- Keep business logic in domain/use case classes, database DAOs in data layers, and UI Composables in feature-specific packages.
-- Shared constants or XML serialization utilities belong in `utils/`.
+- Keep business logic in domain/state-machine classes, database DAOs in data layers, and UI Composables in feature-specific packages.
+- Shared constants, XML/JSONL parsers, and `FileProvider` export helpers belong in `utils/`.
 
 ### 3.3 State Management & Error Handling
-- Use Kotlin `StateFlow` and `SharedFlow` for reactive UI state.
-- Gracefully handle location provider disablement (GPS turned off, airplane mode) and display actionable dialogs.
+- Use Kotlin `StateFlow` for reactive UI state and `Channel` / `Flow` for one-shot UI events.
+- Gracefully handle location provider disablement (GPS turned off, airplane mode, missing `Geocoder`) and display actionable dialogs/messages.
 
 ---
 
@@ -124,9 +131,9 @@
 - **Keystore Credentials:** Never commit keystores, signing passwords, or `play-console-key.json` into source control. Supply via Gradle project properties (`-Pandroid.signingConfigs.release.storeFile=...`) or environment variables.
 
 ### 4.2 Android Platform & Power Constraints
-- **Android 14+ Foreground Service Policy:** Declare and maintain correct foreground service types (`FOREGROUND_SERVICE_LOCATION`, `FOREGROUND_SERVICE_HEALTH`).
-- **Battery Optimization:** Dynamically throttle location update intervals when the device is detected as `STILL` by the Activity Recognition API. Avoid unnecessary partial wake locks.
-- **Privacy Compliance:** Maintain prominent disclosure for background location access; all GPS records are strictly local to device Room database.
+- **Foreground Service Policy:** Declare and maintain `FOREGROUND_SERVICE_LOCATION` for both `:app` and `:wear` tracking services.
+- **Battery Optimization:** Dynamically throttle location update intervals when the device is detected as `STILL` by the Activity Recognition Transition API. Avoid unnecessary partial wake locks.
+- **Privacy Compliance:** Maintain prominent disclosure for background location access (`allowBackup="false"` on both mobile and wear); all GPS records are strictly local to the device Room 3 database.
 
 ### 4.3 Git & Branch Workflow
 - **Default Branch:** `main`.

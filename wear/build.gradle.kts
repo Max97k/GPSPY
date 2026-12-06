@@ -1,25 +1,57 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
 plugins {
-    id("com.android.application")
-    id("org.jetbrains.kotlin.android")
-    id("org.jetbrains.kotlin.plugin.compose")
-    id("com.google.devtools.ksp")
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
 }
+
+val gitCommitCount = providers.exec {
+    commandLine("git", "rev-list", "--count", "HEAD")
+}.standardOutput.asText.map { it.trim().toInt() }.getOrElse(1)
 
 android {
     namespace = "com.gpsspy.gpstracker.wear"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
 
     defaultConfig {
         applicationId = "com.gpsspy.gpstracker" // Must match mobile app exactly for paired communication
         minSdk = 37
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 10000 + gitCommitCount
+        versionName = "1.2.$gitCommitCount"
+    }
+
+    signingConfigs {
+        create("release") {
+            val keystoreFile = project.findProperty("android.signingConfigs.release.storeFile")?.let { file(it) }
+                ?: file("${rootDir}/app/build/release.keystore").takeIf { it.exists() }
+                ?: file("${rootDir}/release.keystore").takeIf { it.exists() }
+            if (keystoreFile != null && keystoreFile.exists()) {
+                storeFile = keystoreFile
+                storePassword = (project.findProperty("android.signingConfigs.release.storePassword") as String?)
+                    ?: System.getenv("KEYSTORE_PASSWORD")
+                    ?: System.getenv("STORE_PASSWORD")
+                keyAlias = (project.findProperty("android.signingConfigs.release.keyAlias") as String?)
+                    ?: System.getenv("KEY_ALIAS")
+                    ?: System.getenv("KEY_ALIAS")
+                keyPassword = (project.findProperty("android.signingConfigs.release.keyPassword") as String?)
+                    ?: System.getenv("KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = true
+            isShrinkResources = true
+            val releaseKeystore = signingConfigs.getByName("release").storeFile
+            if (releaseKeystore != null && releaseKeystore.exists()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -30,9 +62,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions {
-        jvmTarget = "17"
-    }
     buildFeatures {
         compose = true
     }
@@ -41,33 +70,35 @@ android {
     }
 }
 
-dependencies {
-    implementation("androidx.core:core-ktx:1.15.0")
-    implementation("androidx.fragment:fragment-ktx:1.8.5")
-    implementation("com.google.android.gms:play-services-wearable:18.2.0")
-    implementation("com.google.android.gms:play-services-location:21.3.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
-    
-    // Compose for Wear OS
-    implementation(platform("androidx.compose:compose-bom:2024.10.00"))
-    implementation("androidx.activity:activity-compose:1.9.3")
-    implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.ui:ui-tooling-preview")
-    implementation("androidx.wear.compose:compose-material3:1.0.0-alpha27")
-    implementation("androidx.wear.compose:compose-foundation:1.4.0")
-    
-    // Lifecycle
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.6")
-    
-    // Icons
-    implementation("androidx.compose.material:material-icons-extended")
-    
-    // Wear Core / Ambient Mode
-    implementation("androidx.wear:wear:1.3.0")
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
+    }
 }
 
-
-tasks.matching { it.name.contains("AarMetadata") }.configureEach {
-    enabled = false
+dependencies {
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.play.services.wearable)
+    implementation(libs.play.services.location)
+    implementation(libs.kotlinx.coroutines.play.services)
+    
+    // Compose for Wear OS
+    implementation(platform(libs.androidx.compose.bom))
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.compose.ui.tooling.preview)
+    implementation(libs.androidx.wear.compose.material3)
+    implementation(libs.androidx.wear.compose.foundation)
+    
+    // Lifecycle
+    implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    
+    // Icons
+    implementation(libs.androidx.compose.material.icons.extended)
+    
+    // Wear Core / Ambient Mode / Ongoing Activity
+    implementation(libs.androidx.wear)
+    implementation(libs.androidx.wear.ongoing)
 }

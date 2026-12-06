@@ -4,15 +4,35 @@ import android.Manifest
 import android.app.ForegroundServiceStartNotAllowedException
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.util.Log
+import com.google.android.gms.wearable.Asset
+import com.google.android.gms.wearable.DataEvent
+import com.google.android.gms.wearable.DataEventBuffer
+import com.google.android.gms.wearable.DataMapItem
 import com.google.android.gms.wearable.MessageEvent
+import com.google.android.gms.wearable.Wearable
 import com.google.android.gms.wearable.WearableListenerService
+import com.gpsspy.gpstracker.data.database.LocationDao
+import com.gpsspy.gpstracker.utils.OfflineTrackParser
+import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.tasks.await
+import javax.inject.Inject
 
+@AndroidEntryPoint
 class WatchSyncService : WearableListenerService() {
+
+    @Inject
+    lateinit var locationDao: LocationDao
 
     companion object {
         const val START_TRACKING_PATH = "/start-tracking"
         const val STOP_TRACKING_PATH = "/stop-tracking"
+        const val OFFLINE_TRACK_PATH_PREFIX = "/offline-track/"
+        const val ASSET_KEY = "track_jsonl"
     }
 
     override fun onMessageReceived(messageEvent: MessageEvent) {
@@ -45,10 +65,55 @@ class WatchSyncService : WearableListenerService() {
                 }
             }
             STOP_TRACKING_PATH -> {
-                val stopIntent = Intent(this@WatchSyncService, LocationTrackingService::class.java).apply {
-                    action = LocationTrackingService.ACTION_STOP
+                val stopIntent = Intent(this@WatchSyncService, LocationTrackingService::class.java)
+                stopService(stopIntent)
+            }
+        }
+    }
+
+    override fun onDataChanged(dataEvents: DataEventBuffer) {
+        super.onDataChanged(dataEvents)
+        val offlineBatches = mutableListOf<Pair<Uri, Asset>>()
+        for (event in dataEvents) {
+            if (event.type == DataEvent.TYPE_CHANGED) {
+                val uri = event.dataItem.uri
+                val path = uri.path ?: continue
+                if (path.startsWith(OFFLINE_TRACK_PATH_PREFIX)) {
+                    val asset = DataMapItem.fromDataItem(event.dataItem).dataMap.getAsset(ASSET_KEY)
+                    if (asset != null) {
+                        offlineBatches.add(uri to asset)
+                    }
                 }
-                startService(stopIntent)
+            }
+        }
+
+        if (offlineBatches.isEmpty()) return
+
+        val dataClient = Wearable.getDataClient(this)
+        runBlocking(Dispatchers.IO) {
+            for ((uri, asset) in offlineBatches) {
+                try {
+                    val fdResponse = dataClient.getFdForAsset(asset).await()
+                    val jsonl = try {
+                        fdResponse.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    } finally {
+                        fdResponse.release()
+                    }
+
+                    val points = OfflineTrackParser.parseJsonl(jsonl)
+                    if (points.isNotEmpty()) {
+                        val sessionId = locationDao.insertOfflineSession(points)
+                        Log.d(
+                            "WatchSyncService",
+                            "Imported ${points.size} offline points from watch into Session #$sessionId"
+                        )
+                    }
+                    dataClient.deleteDataItems(uri).await()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e("WatchSyncService", "Failed to import offline track batch from $uri", e)
+                }
             }
         }
     }

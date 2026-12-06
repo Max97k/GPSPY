@@ -29,6 +29,9 @@ class HistoryViewModel @Inject constructor(
     }
 
     suspend fun getPointsForSession(sessionId: Long) = locationDao.getLocationPointsForSessionSync(sessionId)
+
+    suspend fun getPointsBatchForSession(sessionId: Long, limit: Int, offset: Int) =
+        locationDao.getLocationPointsBatch(sessionId, limit, offset)
 }
 
 

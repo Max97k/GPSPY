@@ -3,12 +3,13 @@ package com.gpsspy.gpstracker.ui.screens
 import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -17,10 +18,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gpsspy.gpstracker.R
+import com.gpsspy.gpstracker.ui.viewmodels.SettingsEvent
 import com.gpsspy.gpstracker.ui.viewmodels.SettingsViewModel
+import java.util.Locale
 
 @Composable
 fun SettingsScreen(
@@ -30,57 +33,85 @@ fun SettingsScreen(
     val context = LocalContext.current
     val keyboardController = LocalSoftwareKeyboardController.current
 
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val homeLocation by viewModel.homeLocation.collectAsStateWithLifecycle()
     val workLocation by viewModel.workLocation.collectAsStateWithLifecycle()
     val analysisRadius by viewModel.analysisRadius.collectAsStateWithLifecycle()
 
-    var homeAddressText by rememberSaveable { mutableStateOf("") }
-    var workAddressText by rememberSaveable { mutableStateOf("") }
-    var isGeocodingHome by rememberSaveable { mutableStateOf(false) }
-    var isGeocodingWork by rememberSaveable { mutableStateOf(false) }
+    val homeAddressState = rememberTextFieldState()
+    val workAddressState = rememberTextFieldState()
 
-    val toastHomeUpdated = stringResource(id = R.string.settings_toast_home_updated)
-    val toastWorkUpdated = stringResource(id = R.string.settings_toast_work_updated)
-
-    val performHomeSearch = {
-        if (homeAddressText.isNotBlank()) {
-            keyboardController?.hide()
-            isGeocodingHome = true
-            viewModel.geocodeAddress(homeAddressText, isHome = true) { success, error ->
-                isGeocodingHome = false
-                if (success) {
-                    Toast.makeText(context, toastHomeUpdated, Toast.LENGTH_SHORT).show()
-                    homeAddressText = ""
-                } else {
-                    val errStr = if (error != null) {
-                        context.getString(R.string.settings_toast_error, error)
-                    } else {
-                        context.getString(R.string.settings_toast_error, "Unknown")
-                    }
-                    Toast.makeText(context, errStr, Toast.LENGTH_SHORT).show()
+    LaunchedEffect(viewModel) {
+        viewModel.events.collect { event ->
+            when (event) {
+                SettingsEvent.HomeLocationUpdated -> {
+                    homeAddressState.clearText()
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.settings_toast_home_updated),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+                SettingsEvent.WorkLocationUpdated -> {
+                    workAddressState.clearText()
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.settings_toast_work_updated),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+                SettingsEvent.GeocoderUnavailable -> {
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.settings_toast_geocoder_unavailable),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+                SettingsEvent.AddressNotFound -> {
+                    Toast.makeText(
+                        context,
+                        context.getString(
+                            R.string.settings_toast_error,
+                            context.getString(R.string.settings_toast_address_not_found)
+                        ),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+                SettingsEvent.CoordinatesNotFound -> {
+                    Toast.makeText(
+                        context,
+                        context.getString(
+                            R.string.settings_toast_error,
+                            context.getString(R.string.settings_toast_coordinates_not_found)
+                        ),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+                is SettingsEvent.GeocodeError -> {
+                    val reason = event.message ?: context.getString(R.string.settings_toast_unknown_error)
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.settings_toast_error, reason),
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }
             }
         }
     }
 
-    val performWorkSearch = {
-        if (workAddressText.isNotBlank()) {
+    val performHomeSearch = {
+        val query = homeAddressState.text.toString()
+        if (query.isNotBlank() && !uiState.isGeocodingHome) {
             keyboardController?.hide()
-            isGeocodingWork = true
-            viewModel.geocodeAddress(workAddressText, isHome = false) { success, error ->
-                isGeocodingWork = false
-                if (success) {
-                    Toast.makeText(context, toastWorkUpdated, Toast.LENGTH_SHORT).show()
-                    workAddressText = ""
-                } else {
-                    val errStr = if (error != null) {
-                        context.getString(R.string.settings_toast_error, error)
-                    } else {
-                        context.getString(R.string.settings_toast_error, "Unknown")
-                    }
-                    Toast.makeText(context, errStr, Toast.LENGTH_SHORT).show()
-                }
-            }
+            viewModel.geocodeAddress(query, isHome = true)
+        }
+    }
+
+    val performWorkSearch = {
+        val query = workAddressState.text.toString()
+        if (query.isNotBlank() && !uiState.isGeocodingWork) {
+            keyboardController?.hide()
+            viewModel.geocodeAddress(query, isHome = false)
         }
     }
 
@@ -118,7 +149,11 @@ fun SettingsScreen(
                     val lat = homeLocation.first!!
                     val lng = homeLocation.second!!
                     Text(
-                        text = stringResource(id = R.string.settings_location_current, String.format(java.util.Locale.getDefault(), "%.5f", lat), String.format(java.util.Locale.getDefault(), "%.5f", lng)),
+                        text = stringResource(
+                            id = R.string.settings_location_current,
+                            String.format(Locale.getDefault(), "%.5f", lat),
+                            String.format(Locale.getDefault(), "%.5f", lng)
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(bottom = 8.dp)
@@ -133,12 +168,11 @@ fun SettingsScreen(
                 }
 
                 OutlinedTextField(
-                    value = homeAddressText,
-                    onValueChange = { homeAddressText = it },
+                    state = homeAddressState,
                     label = { Text(stringResource(id = R.string.settings_address_hint)) },
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { performHomeSearch() }),
+                    onKeyboardAction = { performHomeSearch() },
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -146,12 +180,12 @@ fun SettingsScreen(
 
                 Button(
                     onClick = { performHomeSearch() },
-                    enabled = !isGeocodingHome && homeAddressText.isNotBlank(),
+                    enabled = !uiState.isGeocodingHome && homeAddressState.text.isNotBlank(),
                     modifier = Modifier
                         .align(Alignment.End)
                         .heightIn(min = 48.dp)
                 ) {
-                    if (isGeocodingHome) {
+                    if (uiState.isGeocodingHome) {
                         CircularProgressIndicator(modifier = Modifier.size(24.dp), color = MaterialTheme.colorScheme.onPrimary)
                     } else {
                         Text(stringResource(id = R.string.settings_search_save))
@@ -180,7 +214,11 @@ fun SettingsScreen(
                     val lat = workLocation.first!!
                     val lng = workLocation.second!!
                     Text(
-                        text = stringResource(id = R.string.settings_location_current, String.format(java.util.Locale.getDefault(), "%.5f", lat), String.format(java.util.Locale.getDefault(), "%.5f", lng)),
+                        text = stringResource(
+                            id = R.string.settings_location_current,
+                            String.format(Locale.getDefault(), "%.5f", lat),
+                            String.format(Locale.getDefault(), "%.5f", lng)
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(bottom = 8.dp)
@@ -195,12 +233,11 @@ fun SettingsScreen(
                 }
 
                 OutlinedTextField(
-                    value = workAddressText,
-                    onValueChange = { workAddressText = it },
+                    state = workAddressState,
                     label = { Text(stringResource(id = R.string.settings_address_hint)) },
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { performWorkSearch() }),
+                    onKeyboardAction = { performWorkSearch() },
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -208,12 +245,12 @@ fun SettingsScreen(
 
                 Button(
                     onClick = { performWorkSearch() },
-                    enabled = !isGeocodingWork && workAddressText.isNotBlank(),
+                    enabled = !uiState.isGeocodingWork && workAddressState.text.isNotBlank(),
                     modifier = Modifier
                         .align(Alignment.End)
                         .heightIn(min = 48.dp)
                 ) {
-                    if (isGeocodingWork) {
+                    if (uiState.isGeocodingWork) {
                         CircularProgressIndicator(modifier = Modifier.size(24.dp), color = MaterialTheme.colorScheme.onPrimary)
                     } else {
                         Text(stringResource(id = R.string.settings_search_save))
@@ -245,11 +282,24 @@ fun SettingsScreen(
                     modifier = Modifier.padding(bottom = 8.dp)
                 )
 
-                Slider(
-                    value = analysisRadius,
-                    onValueChange = { viewModel.updateAnalysisRadius(it) },
-                    valueRange = 50f..500f,
+                val sliderState = rememberSliderState(
+                    value = analysisRadius.coerceIn(50f, 500f),
                     steps = 8,
+                    trackRange = 50f..500f
+                )
+                LaunchedEffect(analysisRadius) {
+                    val target = analysisRadius.coerceIn(50f, 500f)
+                    if (!sliderState.isDragging && sliderState.value != target) {
+                        sliderState.value = target
+                    }
+                }
+
+                Slider(
+                    state = sliderState,
+                    onValueChange = { newValue ->
+                        sliderState.value = newValue
+                        viewModel.updateAnalysisRadius(newValue)
+                    },
                     modifier = Modifier.fillMaxWidth()
                 )
             }

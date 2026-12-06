@@ -1,17 +1,18 @@
 import os
+import sys
 from google.oauth2 import service_account
 from googleapiclient.discovery import build
 
 PACKAGE_NAME = 'com.gpsspy.gpstracker'
-KEY_FILE = 'C:\\Users\\b\\Wealth-Manager\\play-console-key.json'
 
 def main():
-    if not os.path.exists(KEY_FILE):
-        print(f"Key file {KEY_FILE} not found!")
+    key_file = sys.argv[1] if len(sys.argv) > 1 else os.environ.get('PLAY_CONSOLE_KEY_FILE', '')
+    if not key_file or not os.path.exists(key_file):
+        print("Set PLAY_CONSOLE_KEY_FILE or pass key path as the first argument.")
         return
 
     credentials = service_account.Credentials.from_service_account_file(
-        KEY_FILE, scopes=['https://www.googleapis.com/auth/androidpublisher']
+        key_file, scopes=['https://www.googleapis.com/auth/androidpublisher']
     )
     service = build('androidpublisher', 'v3', credentials=credentials)
     

@@ -24,56 +24,58 @@ You can download the latest version of the app directly from our **[GitHub Relea
 
 * **High-Accuracy 3D Tracking:** Captures precise latitude, longitude, altitude (`<ele>` tag in GPX), speed, and bearing.
 * **Offline-First Architecture:** No internet required. Perfect for deep wilderness hikes and flight tracking.
-* **Smart Background Service:** Utilizes Android Foreground Services and `WakeLocks` to ensure trajectory recording survives Doze Mode and system limits.
-* **GNSS Constellation Details:** View real-time GPS data and see exactly which GNSS satellites (GPS, GLONASS, Galileo, BEIDOU, SBAS, etc.) are currently in use with live green/red visual indicators.
+* **Smart Background Service:** Utilizes Android Foreground Services (`FOREGROUND_SERVICE_LOCATION`) with `START_STICKY` session recovery and Activity Recognition Transition-based frequency throttling to survive Doze Mode without unnecessary wake locks.
+* **GNSS Constellation Details:** View real-time GPS data and see exactly which GNSS satellites (GPS, GLONASS, Galileo, BEIDOU, SBAS, etc.) are currently in use with visual indicators.
 * **Intelligent GPS Monitoring:** Automatically detects when the system's location provider is disabled and prompts the user, preventing silent data loss.
 * **Dynamic Frequency Control:** Adjust your recording intervals dynamically (e.g., from 1 second to 60 seconds) without needing to interrupt the active session.
+* **Wear OS Companion & Offline Sync:** Standalone Wear OS app with `OngoingActivity` support, `TransformingLazyColumn` UI, and local JSONL offline track buffering synced to the phone via Wearable Assets.
 * **Comprehensive Track Management:** A clean, tabbed interface to view all historical recorded sessions, their start times, and durations.
-* **Easy Export & Deletion:** Export any specific tracking session directly to a standard `GPX 1.1` XML file or delete it permanently from the local Room database to save space.
+* **Easy Export & Deletion:** Stream large tracking sessions to standard `GPX 1.1` XML files via `FileProvider` or delete them permanently from the local Room database to save space.
 * **Intelligent Routine Analysis:** A sophisticated background engine that monitors user behavior 24/7 to identify daily life patterns. See the [Deep Dive](#-routine-activity-analysis-deep-dive) section below.
-* **Google Play Policy Compliant:** Meets all strict background location policies (including prominent disclosures) for seamless publishing.
+* **Google Play Policy Compliant:** Meets all strict background location policies (including prominent disclosures and optional foreground-only mode) for seamless publishing.
 
 ---
 
 ## 🔍 Routine Activity Analysis Deep Dive
 
-The **Routine Activity Analysis** engine move beyond simple coordinates, providing users with a comprehensive breakdown of how they spend their time across space and time.
+The **Routine Activity Analysis** engine moves beyond simple coordinates, providing users with a comprehensive breakdown of how they spend their time across space and time.
 
 ### 🧠 The Intelligent State Machine
 The core of the analysis is a robust state machine that categorizes time into four primary states:
 - **🏠 HOME:** Automatically detected when stationary within a customizable radius of your set home coordinates.
 - **💼 WORK:** Identified when staying at your pre-defined workplace.
-- **🏃 MOVING:** Triggered by high-confidence activity recognition (Walking, Running, Cycling, or Driving).
+- **🏃 MOVING:** Triggered by Activity Recognition Transition events (Walking, Running, Cycling, or Driving).
 - **🌲 OUTDOOR STAY:** Stationary periods detected in locations outside of your primary zones (e.g., parks, shops, or friend's houses).
 
 ### 🛠 Technical Implementation
-- **Activity Recognition API:** Integrates with Google Play Services to perform low-power behavior sensing, significantly reducing battery drain compared to continuous GPS polling.
-- **Temporal Debouncing:** Implements a 5-minute "Stationary Debounce" logic. The engine requires a sustained period of immobility before transitioning from `MOVING` to a stationary state, effectively filtering out sensor noise during stops at traffic lights or short pauses.
-- **Coordinate Matching:** Uses high-precision distance calculation algorithms to match current coordinates against user-defined profiles, allowing for fine-grained geofencing control (default 100m radius).
-- **Architecture:** Built on a decoupled service architecture using `RoutineAnalysisManager` and `ActivityUpdateReceiver`, ensuring analysis continues even if the main UI application is cleared from memory.
+- **Activity Recognition Transition API:** Integrates with Google Play Services `requestActivityTransitionUpdates` for low-power behavior sensing, significantly reducing battery drain compared to continuous polling.
+- **Temporal Debouncing:** Implements a 5-minute "Stationary Debounce" logic in `RoutineStateMachine`. The engine requires a sustained period of immobility before transitioning from `MOVING` to a stationary state, effectively filtering out sensor noise during stops at traffic lights or short pauses.
+- **Coordinate Matching:** Uses Haversine distance calculation to match current coordinates against user-defined profiles, allowing for fine-grained geofencing control (default 100m radius).
+- **Architecture:** Built on a decoupled service architecture using `RoutineAnalysisManager`, `RoutineStateMachine`, `TrackingStateRepository`, and `ActivityUpdateReceiver`, ensuring analysis continues even if the main UI application is cleared from memory.
 
 ### 📊 Data Insights & Export
 - **Custom Pie Chart:** A high-performance visualization component custom-drawn using Jetpack Compose `Canvas` for fluid daily summaries.
-- **Scientific JSON Export:** All analysis transitions are exportable as structured JSON data, facilitating advanced external analysis for spatial research or personal productivity audits.
+- **Scientific JSON Export:** All analysis summaries are exportable as structured JSON files via `FileProvider`, facilitating advanced external analysis for spatial research or personal productivity audits.
 
 ## 🛠 Tech Stack
 
 The app is built utilizing modern Android development practices and the latest Jetpack libraries:
 
-* **Language:** [Kotlin](https://kotlinlang.org/)
-* **UI Toolkit:** [Jetpack Compose](https://developer.android.com/jetpack/compose) (Material Design 3)
+* **Language:** [Kotlin 2.5.0](https://kotlinlang.org/) (JVM 17)
+* **Build System:** Gradle 9.9.3 & Android Gradle Plugin 9.5.2 (Version Catalog)
+* **UI Toolkit:** [Jetpack Compose](https://developer.android.com/jetpack/compose) (Material Design 3, BOM `2026.11.01`) & Wear Compose Material 3 (`1.7.0`)
 * **Architecture:** Clean Architecture + MVVM (Model-View-ViewModel)
-* **Dependency Injection:** [Dagger-Hilt](https://dagger.dev/hilt/)
-* **Local Storage:** [Room Database](https://developer.android.com/training/data-storage/room)
+* **Dependency Injection:** [Dagger-Hilt 2.61](https://dagger.dev/hilt/)
+* **Local Storage:** [Room 3 (`androidx.room3` 3.0.3)](https://developer.android.com/training/data-storage/room) with `AndroidSQLiteDriver`
 * **Preferences:** Jetpack DataStore
-* **Asynchronous Programming:** Kotlin Coroutines & `Flow`
-* **Location API:** Google Play Services `FusedLocationProviderClient` & `GnssStatusCompat`
-* **Target SDK:** 35
+* **Asynchronous Programming:** Kotlin Coroutines, `Channel`, & `Flow`
+* **Location & Sensors:** Google Play Services `FusedLocationProviderClient`, `ActivityTransition` API, & Native `GnssStatus`
+* **SDK Versions:** `compileSdk 37.2`, `minSdk 37`, `targetSdk 37`
 
 ## 🚀 Getting Started
 
 ### Prerequisites
-* **Android Studio:** Ladybug or newer.
+* **Android Studio:** Panda / 2026+ with Android SDK 37.2 installed.
 * **JDK:** Version 17+
 
 ### Installation & Build
@@ -89,11 +91,14 @@ The app is built utilizing modern Android development practices and the latest J
 
 3. **Build via Command Line (Optional):**
    ```bash
-   # Compile and build the debug APK
+   # Compile and build the debug APKs
    ./gradlew assembleDebug
 
    # Run local unit tests
    ./gradlew testDebugUnitTest
+
+   # Run lint checks
+   ./gradlew lint
    ```
 
 4. **Install on your device:** Run the app directly via Android Studio, or locate the APK in `app/build/outputs/apk/debug/app-debug.apk` and install it manually via `adb`.

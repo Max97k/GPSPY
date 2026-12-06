@@ -15,8 +15,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gpsspy.gpstracker.R
 import com.gpsspy.gpstracker.data.database.SessionSummary
 import com.gpsspy.gpstracker.ui.viewmodels.HistoryViewModel
@@ -25,9 +25,13 @@ import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 @Composable
-fun HistoryScreen(viewModel: HistoryViewModel = viewModel(), modifier: Modifier = Modifier) {
+fun HistoryScreen(
+    modifier: Modifier = Modifier,
+    viewModel: HistoryViewModel = hiltViewModel()
+) {
     val context = LocalContext.current
     val sessions by viewModel.sessions.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -121,15 +125,14 @@ fun HistoryScreen(viewModel: HistoryViewModel = viewModel(), modifier: Modifier 
                         modifier = Modifier.animateItem(),
                         onExport = {
                             scope.launch {
-                                val points = viewModel.getPointsForSession(session.sessionId)
-                                if (points.isNotEmpty()) {
-                                    GpxExportHelper.exportGpxFile(
-                                        context,
-                                        points,
-                                        "Session ${session.sessionId}",
-                                        "Session_${session.sessionId}.gpx"
-                                    )
-                                } else {
+                                val exported = GpxExportHelper.exportGpxSession(
+                                    context = context,
+                                    sessionName = "Session ${session.sessionId}",
+                                    fileName = "Session_${session.sessionId}.gpx"
+                                ) { limit, offset ->
+                                    viewModel.getPointsBatchForSession(session.sessionId, limit, offset)
+                                }
+                                if (!exported) {
                                     Toast.makeText(context, context.getString(R.string.toast_no_data), Toast.LENGTH_SHORT).show()
                                 }
                             }
@@ -158,7 +161,7 @@ fun SessionItem(
     val durationSec = session.durationMs / 1000
     val durationMin = durationSec / 60
     val durationRemSec = durationSec % 60
-    val durationStr = String.format("%02d:%02d", durationMin, durationRemSec)
+    val durationStr = String.format(Locale.getDefault(), "%02d:%02d", durationMin, durationRemSec)
 
     ElevatedCard(
         modifier = modifier.fillMaxWidth(),

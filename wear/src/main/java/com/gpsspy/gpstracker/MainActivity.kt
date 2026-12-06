@@ -47,7 +47,7 @@ class MainActivity : ComponentActivity() {
         checkAndRequestPermissions()
 
         setContent {
-            DashboardScreen(this, isAmbient)
+            DashboardScreen(isAmbient = isAmbient)
         }
     }
 
@@ -72,6 +72,6 @@ class MainActivity : ComponentActivity() {
 
     private fun checkConnection() {
         val connectionMonitor = ConnectionMonitor(this)
-        connectionMonitor.checkConnectionAndTriggerFallback(isTrackingCurrently = true)
+        connectionMonitor.checkConnectionAndTriggerFallback(isTrackingCurrently = false)
     }
 }

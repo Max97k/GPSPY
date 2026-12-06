@@ -10,6 +10,7 @@ import android.app.Service
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.location.Location
 import android.location.altitude.AltitudeConverter
 import android.os.IBinder
 import android.util.Log
@@ -35,12 +36,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -58,26 +60,28 @@ class LocationTrackingService : Service() {
     @Inject
     lateinit var routineAnalysisManager: RoutineAnalysisManager
 
+    @Inject
+    lateinit var trackingStateRepository: TrackingStateRepository
+
     private lateinit var fusedLocationClient: FusedLocationProviderClient
     private lateinit var dataClient: DataClient
     private val altitudeConverter = AltitudeConverter()
 
+    @Volatile
     private var currentSessionId: Long = 0L
     private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private var trackingJob: Job? = null
+    private var processingJob: Job? = null
+    private var locationChannel: Channel<Location>? = null
     private var locationCallback: LocationCallback? = null
+    private val isStopped = AtomicBoolean(true)
 
     companion object {
         const val ACTION_START = "ACTION_START_TRACKING"
         const val ACTION_STOP = "ACTION_STOP_TRACKING"
-        private const val CHANNEL_ID = "LocationServiceChannel"
+        private const val LEGACY_CHANNEL_ID = "LocationServiceChannel"
+        private const val CHANNEL_ID = "LocationServiceChannelLow"
         private const val NOTIFICATION_ID = 1
-
-        private val _isTracking = MutableStateFlow(false)
-        val isTracking: StateFlow<Boolean> = _isTracking.asStateFlow()
-
-        private val _currentLocation = MutableStateFlow<android.location.Location?>(null)
-        val currentLocation: StateFlow<android.location.Location?> = _currentLocation.asStateFlow()
     }
 
     override fun onCreate() {
@@ -88,17 +92,23 @@ class LocationTrackingService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            stopTracking()
-            return START_NOT_STICKY
-        }
-
-        if (intent?.action == ACTION_START) {
-            if (startForegroundService()) {
-                startTracking()
+        when (intent?.action) {
+            ACTION_STOP -> {
+                stopTracking(clearActiveSession = true)
+                return START_NOT_STICKY
+            }
+            ACTION_START -> {
+                if (startForegroundService()) {
+                    startTracking(resumeExistingSession = false)
+                }
+            }
+            null -> {
+                // Service restarted by system (START_STICKY)
+                if (startForegroundService()) {
+                    startTracking(resumeExistingSession = true)
+                }
             }
         }
-
         return START_STICKY
     }
 
@@ -148,18 +158,62 @@ class LocationTrackingService : Service() {
         }
     }
 
-    private fun startTracking() {
-        if (_isTracking.value) return
+    private fun startTracking(resumeExistingSession: Boolean) {
+        if (!isStopped.compareAndSet(true, false)) return
 
-        _isTracking.value = true
+        trackingStateRepository.setTracking(true)
         syncTrackingStatus(true)
         gnssStatusManager.startListening()
         routineAnalysisManager.startListening()
 
+        val channel = Channel<Location>(Channel.UNLIMITED)
+        locationChannel = channel
+
+        processingJob?.cancel()
+        processingJob = serviceScope.launch(Dispatchers.IO) {
+            for (location in channel) {
+                try {
+                    altitudeConverter.addMslAltitudeToLocation(applicationContext, location)
+                } catch (e: Exception) {
+                    Log.w("LocationService", "Failed to add MSL altitude to location", e)
+                }
+
+                val finalAltitude = if (location.hasMslAltitude()) {
+                    location.mslAltitudeMeters
+                } else {
+                    location.altitude
+                }
+
+                trackingStateRepository.updateLocation(location)
+
+                val point = LocationPoint(
+                    sessionId = currentSessionId,
+                    latitude = location.latitude,
+                    longitude = location.longitude,
+                    altitude = finalAltitude,
+                    speed = location.speed,
+                    bearing = location.bearing,
+                    timestamp = location.time
+                )
+                locationDao.insertLocationPoint(point)
+                syncLocationUpdate(location.latitude, location.longitude, finalAltitude)
+            }
+        }
+
         trackingJob?.cancel()
         trackingJob = serviceScope.launch {
-            val latestSession = locationDao.getLatestSessionId() ?: 0L
-            currentSessionId = latestSession + 1
+            val savedSession = settingsRepository.activeSessionIdFlow.first()
+            if (resumeExistingSession) {
+                if (savedSession == null) {
+                    withContext(Dispatchers.Main) { stopTracking(clearActiveSession = false) }
+                    return@launch
+                }
+                currentSessionId = savedSession
+            } else {
+                val latestSession = locationDao.getLatestSessionId() ?: 0L
+                currentSessionId = latestSession + 1
+                settingsRepository.setActiveSessionId(currentSessionId)
+            }
 
             // Dynamic battery optimization: combine tracking frequency with detected activity
             combine(
@@ -172,118 +226,107 @@ class LocationTrackingService : Service() {
                     frequencyMs
                 }
             }.distinctUntilChanged().collect { effectiveFrequency ->
-                updateLocationRequest(effectiveFrequency)
+                withContext(Dispatchers.Main) {
+                    updateLocationRequest(effectiveFrequency)
+                }
             }
         }
     }
 
     private fun updateLocationRequest(frequencyMs: Long) {
+        if (isStopped.get()) return
         try {
-            if (locationCallback != null) {
-                fusedLocationClient.removeLocationUpdates(locationCallback!!)
+            locationCallback?.let {
+                fusedLocationClient.removeLocationUpdates(it)
             }
 
             val locationRequest = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, frequencyMs)
                 .setMinUpdateIntervalMillis(frequencyMs / 2)
                 .build()
 
-            locationCallback = object : LocationCallback() {
+            val callback = object : LocationCallback() {
                 override fun onLocationResult(locationResult: LocationResult) {
                     for (location in locationResult.locations) {
-                        serviceScope.launch(Dispatchers.Default) {
-                            try {
-                                altitudeConverter.addMslAltitudeToLocation(applicationContext, location)
-                            } catch (e: Exception) {
-                                Log.w("LocationService", "Failed to add MSL altitude to location", e)
-                            }
-
-                            val finalAltitude = if (location.hasMslAltitude()) {
-                                location.mslAltitudeMeters
-                            } else {
-                                location.altitude
-                            }
-
-                            // Update live location state after MSL altitude is computed
-                            _currentLocation.value = location
-
-                            val point = LocationPoint(
-                                sessionId = currentSessionId,
-                                latitude = location.latitude,
-                                longitude = location.longitude,
-                                altitude = finalAltitude,
-                                speed = location.speed,
-                                bearing = location.bearing,
-                                timestamp = location.time
-                            )
-                            locationDao.insertLocationPoint(point)
-                            syncLocationUpdate(location.latitude, location.longitude, finalAltitude)
-                        }
+                        locationChannel?.trySend(location)
                     }
                 }
             }
+            locationCallback = callback
 
             fusedLocationClient.requestLocationUpdates(
                 locationRequest,
-                locationCallback!!,
+                callback,
                 mainLooper
             )
         } catch (e: SecurityException) {
             Log.e("LocationService", "Location permission missing", e)
-            stopTracking()
+            stopTracking(clearActiveSession = true)
         }
     }
 
     private fun syncLocationUpdate(latitude: Double, longitude: Double, altitude: Double) {
-        serviceScope.launch {
-            try {
-                val dataMapRequest = PutDataMapRequest.create("/location-update").apply {
-                    dataMap.putDouble("latitude", latitude)
-                    dataMap.putDouble("longitude", longitude)
-                    dataMap.putDouble("altitude", altitude)
-                    dataMap.putLong("timestamp", System.currentTimeMillis())
-                }
-                val request = dataMapRequest.asPutDataRequest().setUrgent()
-                dataClient.putDataItem(request)
-            } catch (e: Exception) {
+        try {
+            val dataMapRequest = PutDataMapRequest.create("/location-update").apply {
+                dataMap.putDouble("latitude", latitude)
+                dataMap.putDouble("longitude", longitude)
+                dataMap.putDouble("altitude", altitude)
+                dataMap.putLong("timestamp", System.currentTimeMillis())
+            }
+            val request = dataMapRequest.asPutDataRequest().setUrgent()
+            dataClient.putDataItem(request).addOnFailureListener { e ->
                 Log.w("LocationService", "Failed to sync location to wear", e)
             }
+        } catch (e: Exception) {
+            Log.w("LocationService", "Failed to sync location to wear", e)
         }
     }
 
     private fun syncTrackingStatus(tracking: Boolean) {
-        serviceScope.launch {
-            try {
-                val dataMapRequest = PutDataMapRequest.create("/tracking-status").apply {
-                    dataMap.putBoolean("isTracking", tracking)
-                    dataMap.putLong("timestamp", System.currentTimeMillis())
-                }
-                val request = dataMapRequest.asPutDataRequest().setUrgent()
-                dataClient.putDataItem(request)
-            } catch (e: Exception) {
+        try {
+            val dataMapRequest = PutDataMapRequest.create("/tracking-status").apply {
+                dataMap.putBoolean("isTracking", tracking)
+                dataMap.putLong("timestamp", System.currentTimeMillis())
+            }
+            val request = dataMapRequest.asPutDataRequest().setUrgent()
+            dataClient.putDataItem(request).addOnFailureListener { e ->
                 Log.w("LocationService", "Failed to sync tracking status to wear", e)
             }
+        } catch (e: Exception) {
+            Log.w("LocationService", "Failed to sync tracking status to wear", e)
         }
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
         super.onTimeout(startId, fgsType)
         Log.w("LocationService", "Foreground service timed out for fgsType $fgsType, stopping")
-        stopTracking()
+        stopTracking(clearActiveSession = true)
     }
 
-    private fun stopTracking() {
-        if (locationCallback != null) {
-            fusedLocationClient.removeLocationUpdates(locationCallback!!)
+    private fun stopTracking(clearActiveSession: Boolean) {
+        if (!isStopped.compareAndSet(false, true)) return
+
+        locationCallback?.let {
+            fusedLocationClient.removeLocationUpdates(it)
             locationCallback = null
         }
 
-        _isTracking.value = false
+        trackingStateRepository.setTracking(false)
         syncTrackingStatus(false)
         gnssStatusManager.stopListening()
         routineAnalysisManager.stopListening()
 
         trackingJob?.cancel()
         trackingJob = null
+        locationChannel?.close()
+        locationChannel = null
+        processingJob?.cancel()
+        processingJob = null
+
+        if (clearActiveSession) {
+            CoroutineScope(Dispatchers.IO).launch {
+                settingsRepository.setActiveSessionId(null)
+            }
+        }
 
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -291,21 +334,22 @@ class LocationTrackingService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
-        stopTracking()
+        stopTracking(clearActiveSession = true)
         serviceScope.cancel()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun createNotificationChannel() {
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.deleteNotificationChannel(LEGACY_CHANNEL_ID)
         val serviceChannel = NotificationChannel(
             CHANNEL_ID,
             "Location Tracking Service Channel",
-            NotificationManager.IMPORTANCE_DEFAULT
+            NotificationManager.IMPORTANCE_LOW
         ).apply {
             description = "Used to show persistent notification during GPS tracking"
         }
-        val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(serviceChannel)
     }
 }

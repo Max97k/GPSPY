@@ -2,6 +2,7 @@ package com.gpsspy.gpstracker.ui.screens
 
 import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -31,25 +32,29 @@ fun PermissionScreen(
     onPermissionsGranted: () -> Unit
 ) {
     var showBackgroundDisclosure by rememberSaveable { mutableStateOf(false) }
-    var locationGranted by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
 
     val foregroundPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
-        val granted = permissions.entries.all { it.value }
-        if (granted) {
-            locationGranted = true
-            showBackgroundDisclosure = true
+        val fineGranted = permissions[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (fineGranted) {
+            val backgroundAlreadyGranted = context.checkSelfPermission(
+                Manifest.permission.ACCESS_BACKGROUND_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED
+            if (backgroundAlreadyGranted) {
+                onPermissionsGranted()
+            } else {
+                showBackgroundDisclosure = true
+            }
         }
     }
 
     val backgroundPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { isGranted ->
-        if (isGranted) {
-            onPermissionsGranted()
-        }
+        onPermissionsGranted()
     }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -190,6 +195,15 @@ fun PermissionScreen(
                                 .heightIn(min = 48.dp)
                         ) {
                             Text(stringResource(R.string.perm_open_settings))
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        TextButton(
+                            onClick = { onPermissionsGranted() },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                        ) {
+                            Text(stringResource(R.string.perm_skip_bg_button))
                         }
                     }
                 }

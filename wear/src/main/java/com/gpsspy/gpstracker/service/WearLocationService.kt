@@ -2,16 +2,19 @@ package com.gpsspy.gpstracker.service
 
 import android.Manifest
 import android.app.ForegroundServiceStartNotAllowedException
-import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.location.Location
 import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.wear.ongoing.OngoingActivity
+import androidx.wear.ongoing.Status
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
@@ -21,11 +24,16 @@ import com.google.android.gms.location.Priority
 import com.google.android.gms.wearable.DataClient
 import com.google.android.gms.wearable.PutDataMapRequest
 import com.google.android.gms.wearable.Wearable
+import com.gpsspy.gpstracker.MainActivity
+import com.gpsspy.gpstracker.wear.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 
 class WearLocationService : Service() {
 
@@ -38,8 +46,11 @@ class WearLocationService : Service() {
 
     private lateinit var fusedLocationClient: FusedLocationProviderClient
     private lateinit var dataClient: DataClient
+    private lateinit var offlineTrackStore: WearOfflineTrackStore
     private var locationCallback: LocationCallback? = null
-    private var isRecording = false
+    private var locationChannel: Channel<Location>? = null
+    private var processingJob: Job? = null
+    private val isRecording = AtomicBoolean(false)
 
     private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
@@ -47,19 +58,21 @@ class WearLocationService : Service() {
         super.onCreate()
         fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
         dataClient = Wearable.getDataClient(this)
+        offlineTrackStore = WearOfflineTrackStore(applicationContext)
         createNotificationChannel()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START -> {
-                if (!isRecording) {
-                    if (startForegroundService()) {
-                        startStandaloneTracking()
-                    }
+                if (!isRecording.get() && startForegroundService()) {
+                    startStandaloneTracking()
                 }
             }
-            ACTION_STOP -> stopStandaloneTracking()
+            ACTION_STOP -> {
+                stopStandaloneTracking()
+                return START_NOT_STICKY
+            }
         }
         return START_STICKY
     }
@@ -75,15 +88,48 @@ class WearLocationService : Service() {
             return false
         }
 
-        val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("GPSPY Standalone")
-            .setContentText("Recording location autonomously...")
+        val activityIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val touchIntent = PendingIntent.getActivity(
+            this,
+            0,
+            activityIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notificationBuilder = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle(getString(R.string.wear_notif_title))
+            .setContentText(getString(R.string.wear_notif_desc))
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
+            .setContentIntent(touchIntent)
             .setOngoing(true)
+            .setCategory(NotificationCompat.CATEGORY_WORKOUT)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+
+        val ongoingActivityStatus = Status.Builder()
+            .addTemplate(getString(R.string.wear_ongoing_status))
             .build()
 
+        val ongoingActivity = OngoingActivity.Builder(
+            applicationContext,
+            NOTIFICATION_ID,
+            notificationBuilder
+        )
+            .setAnimatedIcon(android.R.drawable.ic_menu_mylocation)
+            .setStaticIcon(android.R.drawable.ic_menu_mylocation)
+            .setTouchIntent(touchIntent)
+            .setStatus(ongoingActivityStatus)
+            .build()
+
+        ongoingActivity.apply(applicationContext)
+
         return try {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+            startForeground(
+                NOTIFICATION_ID,
+                notificationBuilder.build(),
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+            )
             true
         } catch (e: ForegroundServiceStartNotAllowedException) {
             Log.e("WearLocationService", "Foreground service start not allowed", e)
@@ -97,25 +143,44 @@ class WearLocationService : Service() {
     }
 
     private fun startStandaloneTracking() {
-        isRecording = true
+        if (!isRecording.compareAndSet(false, true)) return
+
         syncTrackingStatus(true)
+
+        val channel = Channel<Location>(Channel.UNLIMITED)
+        locationChannel = channel
+        processingJob?.cancel()
+        processingJob = serviceScope.launch {
+            for (location in channel) {
+                offlineTrackStore.appendPoint(
+                    latitude = location.latitude,
+                    longitude = location.longitude,
+                    altitude = location.altitude,
+                    speed = location.speed,
+                    bearing = location.bearing,
+                    timestamp = location.time
+                )
+                syncLocationUpdate(location.latitude, location.longitude, location.altitude)
+            }
+        }
 
         try {
             val locationRequest = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 5000L)
                 .setMinUpdateIntervalMillis(2500L)
                 .build()
 
-            locationCallback = object : LocationCallback() {
+            val callback = object : LocationCallback() {
                 override fun onLocationResult(result: LocationResult) {
                     for (location in result.locations) {
-                        syncLocationUpdate(location.latitude, location.longitude, location.altitude)
+                        locationChannel?.trySend(location)
                     }
                 }
             }
+            locationCallback = callback
 
             fusedLocationClient.requestLocationUpdates(
                 locationRequest,
-                locationCallback!!,
+                callback,
                 mainLooper
             )
         } catch (e: SecurityException) {
@@ -125,34 +190,34 @@ class WearLocationService : Service() {
     }
 
     private fun syncLocationUpdate(latitude: Double, longitude: Double, altitude: Double) {
-        serviceScope.launch {
-            try {
-                val dataMapRequest = PutDataMapRequest.create("/location-update").apply {
-                    dataMap.putDouble("latitude", latitude)
-                    dataMap.putDouble("longitude", longitude)
-                    dataMap.putDouble("altitude", altitude)
-                    dataMap.putLong("timestamp", System.currentTimeMillis())
-                }
-                val request = dataMapRequest.asPutDataRequest().setUrgent()
-                dataClient.putDataItem(request)
-            } catch (e: Exception) {
+        try {
+            val dataMapRequest = PutDataMapRequest.create("/location-update").apply {
+                dataMap.putDouble("latitude", latitude)
+                dataMap.putDouble("longitude", longitude)
+                dataMap.putDouble("altitude", altitude)
+                dataMap.putLong("timestamp", System.currentTimeMillis())
+            }
+            val request = dataMapRequest.asPutDataRequest().setUrgent()
+            dataClient.putDataItem(request).addOnFailureListener { e ->
                 Log.w("WearLocationService", "Failed to sync location update", e)
             }
+        } catch (e: Exception) {
+            Log.w("WearLocationService", "Failed to sync location update", e)
         }
     }
 
     private fun syncTrackingStatus(tracking: Boolean) {
-        serviceScope.launch {
-            try {
-                val dataMapRequest = PutDataMapRequest.create("/tracking-status").apply {
-                    dataMap.putBoolean("isTracking", tracking)
-                    dataMap.putLong("timestamp", System.currentTimeMillis())
-                }
-                val request = dataMapRequest.asPutDataRequest().setUrgent()
-                dataClient.putDataItem(request)
-            } catch (e: Exception) {
+        try {
+            val dataMapRequest = PutDataMapRequest.create("/tracking-status").apply {
+                dataMap.putBoolean("isTracking", tracking)
+                dataMap.putLong("timestamp", System.currentTimeMillis())
+            }
+            val request = dataMapRequest.asPutDataRequest().setUrgent()
+            dataClient.putDataItem(request).addOnFailureListener { e ->
                 Log.w("WearLocationService", "Failed to sync tracking status", e)
             }
+        } catch (e: Exception) {
+            Log.w("WearLocationService", "Failed to sync tracking status", e)
         }
     }
 
@@ -163,13 +228,31 @@ class WearLocationService : Service() {
     }
 
     private fun stopStandaloneTracking() {
-        if (locationCallback != null) {
-            fusedLocationClient.removeLocationUpdates(locationCallback!!)
+        if (!isRecording.compareAndSet(true, false)) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return
+        }
+
+        locationCallback?.let {
+            fusedLocationClient.removeLocationUpdates(it)
             locationCallback = null
         }
 
-        isRecording = false
+        val pendingJob = processingJob
+        processingJob = null
+        locationChannel?.close()
+        locationChannel = null
+
         syncTrackingStatus(false)
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                pendingJob?.join()
+            } catch (_: Exception) {
+                // Proceed to sync whatever points were flushed before service destruction
+            }
+            WearOfflineTrackSyncer.syncPendingTracks(applicationContext)
+        }
 
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -177,7 +260,9 @@ class WearLocationService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
-        stopStandaloneTracking()
+        if (isRecording.get()) {
+            stopStandaloneTracking()
+        }
         serviceScope.cancel()
     }
 

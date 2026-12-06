@@ -7,8 +7,10 @@ import android.content.IntentFilter
 import android.location.LocationManager
 import android.provider.Settings
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -25,21 +27,25 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gpsspy.gpstracker.R
 import com.gpsspy.gpstracker.service.LocationTrackingService
 import com.gpsspy.gpstracker.ui.viewmodels.TrackingViewModel
 import com.gpsspy.gpstracker.utils.GpxExportHelper
 import kotlinx.coroutines.launch
 import java.util.Locale
+import kotlin.math.roundToLong
 
 private val CONSTELLATION_MAP = mapOf(
     1 to "GPS", 2 to "SBAS", 3 to "GLONASS", 4 to "QZSS", 5 to "BEIDOU", 6 to "GALILEO", 7 to "IRNSS"
 )
 
 @Composable
-fun TrackingScreen(viewModel: TrackingViewModel = viewModel(), modifier: Modifier = Modifier) {
+fun TrackingScreen(
+    modifier: Modifier = Modifier,
+    viewModel: TrackingViewModel = hiltViewModel()
+) {
     val context = LocalContext.current
     val isTracking by viewModel.isTracking.collectAsStateWithLifecycle()
     val frequencyMs by viewModel.trackingFrequencyMs.collectAsStateWithLifecycle()
@@ -200,7 +206,7 @@ fun TrackingScreen(viewModel: TrackingViewModel = viewModel(), modifier: Modifie
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Latitude",
+                                text = stringResource(R.string.track_latitude),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -212,7 +218,7 @@ fun TrackingScreen(viewModel: TrackingViewModel = viewModel(), modifier: Modifie
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Longitude",
+                                text = stringResource(R.string.track_longitude),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -232,7 +238,7 @@ fun TrackingScreen(viewModel: TrackingViewModel = viewModel(), modifier: Modifie
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "MSL Altitude",
+                                text = stringResource(R.string.track_msl_altitude),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -249,7 +255,7 @@ fun TrackingScreen(viewModel: TrackingViewModel = viewModel(), modifier: Modifie
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Speed",
+                                text = stringResource(R.string.track_speed),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -290,7 +296,7 @@ fun TrackingScreen(viewModel: TrackingViewModel = viewModel(), modifier: Modifie
                             color = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            text = "$usedCount / ${satellites.size} in fix",
+                            text = stringResource(R.string.track_gnss_in_fix, usedCount, satellites.size),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -298,7 +304,7 @@ fun TrackingScreen(viewModel: TrackingViewModel = viewModel(), modifier: Modifie
 
                     if (availableConstellations.isEmpty()) {
                         Text(
-                            text = "Searching for satellites...",
+                            text = stringResource(R.string.track_gnss_searching),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -310,28 +316,44 @@ fun TrackingScreen(viewModel: TrackingViewModel = viewModel(), modifier: Modifie
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             availableConstellations.forEach { type ->
-                                val name = CONSTELLATION_MAP[type] ?: "Unknown ($type)"
+                                val name = CONSTELLATION_MAP[type] ?: stringResource(R.string.track_gnss_unknown, type)
                                 val isUsed = usedConstellations.contains(type)
-                                FilterChip(
-                                    selected = isUsed,
-                                    onClick = { },
-                                    label = { Text(name) },
-                                    leadingIcon = {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (isUsed) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant
+                                    },
+                                    contentColor = if (isUsed) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    border = if (isUsed) {
+                                        null
+                                    } else {
+                                        BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                    }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
                                         if (isUsed) {
                                             Icon(
                                                 imageVector = Icons.Default.Check,
-                                                contentDescription = "Used in fix",
-                                                modifier = Modifier.size(FilterChipDefaults.IconSize)
+                                                contentDescription = stringResource(R.string.track_gnss_used_desc),
+                                                modifier = Modifier.size(16.dp)
                                             )
                                         }
-                                    },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                        labelColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                )
+                                        Text(
+                                            text = name,
+                                            style = MaterialTheme.typography.labelLarge
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -359,16 +381,30 @@ fun TrackingScreen(viewModel: TrackingViewModel = viewModel(), modifier: Modifie
                     fontWeight = FontWeight.SemiBold
                 )
 
-                val sliderIndex = if (frequencyMs <= 1000L) 0f else (frequencyMs / 5000.0).let { Math.round(it) }.coerceIn(1L, 12L).toFloat()
+                val sliderIndex = if (frequencyMs <= 1000L) {
+                    0f
+                } else {
+                    (frequencyMs / 5000.0).roundToLong().coerceIn(1L, 12L).toFloat()
+                }
+                val sliderState = rememberSliderState(
+                    value = sliderIndex,
+                    steps = 11,
+                    trackRange = 0f..12f
+                )
+                LaunchedEffect(sliderIndex) {
+                    if (!sliderState.isDragging && sliderState.value != sliderIndex) {
+                        sliderState.value = sliderIndex
+                    }
+                }
 
                 Slider(
-                    value = sliderIndex,
+                    state = sliderState,
                     onValueChange = { index ->
-                        val newFreq = if (index.toInt() == 0) 1000L else index.toLong() * 5000L
+                        sliderState.value = index
+                        val rounded = index.roundToLong()
+                        val newFreq = if (rounded == 0L) 1000L else rounded * 5000L
                         viewModel.updateFrequency(newFreq)
                     },
-                    valueRange = 0f..12f,
-                    steps = 11,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Text(
@@ -385,15 +421,14 @@ fun TrackingScreen(viewModel: TrackingViewModel = viewModel(), modifier: Modifie
                 scope.launch {
                     val sessionId = viewModel.getLatestSessionId()
                     if (sessionId != null) {
-                        val points = viewModel.getPointsForSession(sessionId)
-                        if (points.isNotEmpty()) {
-                            GpxExportHelper.exportGpxFile(
-                                context,
-                                points,
-                                "Session $sessionId",
-                                "Session_${sessionId}.gpx"
-                            )
-                        } else {
+                        val exported = GpxExportHelper.exportGpxSession(
+                            context = context,
+                            sessionName = "Session $sessionId",
+                            fileName = "Session_${sessionId}.gpx"
+                        ) { limit, offset ->
+                            viewModel.getPointsBatchForSession(sessionId, limit, offset)
+                        }
+                        if (!exported) {
                             Toast.makeText(context, context.getString(R.string.toast_no_data), Toast.LENGTH_SHORT).show()
                         }
                     } else {

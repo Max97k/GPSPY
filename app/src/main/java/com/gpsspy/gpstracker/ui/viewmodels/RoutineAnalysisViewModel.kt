@@ -1,7 +1,5 @@
 package com.gpsspy.gpstracker.ui.viewmodels
 
-import android.content.Context
-import android.content.Intent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.gpsspy.gpstracker.data.database.routine.RoutineAnalysisDao
@@ -76,25 +74,19 @@ class RoutineAnalysisViewModel @Inject constructor(
         _currentDate.value = _currentDate.value.minusDays(1)
     }
 
-    fun exportAndShareJson(context: Context) {
-        val summary = routineSummary.value ?: return
-        val jsonArray = JSONArray()
+    fun buildRoutineJson(): String? {
+        val summary = routineSummary.value ?: return null
+        if (summary.stateDurations.isEmpty()) return null
 
+        val jsonArray = JSONArray()
         summary.stateDurations.forEach { (state, durationMs) ->
             val obj = JSONObject()
             obj.put("state", state.name)
             obj.put("duration_minutes", TimeUnit.MILLISECONDS.toMinutes(durationMs))
             jsonArray.put(obj)
         }
-
-        val jsonString = jsonArray.toString(2)
-        val sendIntent: Intent = Intent().apply {
-            action = Intent.ACTION_SEND
-            putExtra(Intent.EXTRA_TEXT, jsonString)
-            type = "application/json"
-        }
-        val shareIntent = Intent.createChooser(sendIntent, "Export Routine Analysis")
-        shareIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        context.startActivity(shareIntent)
+        return jsonArray.toString(2)
     }
+
+    fun getExportFileName(): String = "Routine_${_currentDate.value}.json"
 }

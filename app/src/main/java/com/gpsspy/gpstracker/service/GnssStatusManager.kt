@@ -27,28 +27,26 @@ class GnssStatusManager(
     private var gnssCallback: GnssStatus.Callback? = null
 
     fun startListening() {
+        if (gnssCallback != null) return
         if (context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             return
         }
 
-        gnssCallback = object : GnssStatus.Callback() {
+        val callback = object : GnssStatus.Callback() {
             override fun onSatelliteStatusChanged(status: GnssStatus) {
-                val satList = mutableListOf<GnssSatelliteInfo>()
-                for (i in 0 until status.satelliteCount) {
-                    satList.add(
-                        GnssSatelliteInfo(
-                            svid = status.getSvid(i),
-                            constellationType = status.getConstellationType(i),
-                            usedInFix = status.usedInFix(i)
-                        )
+                _satellites.value = List(status.satelliteCount) { i ->
+                    GnssSatelliteInfo(
+                        svid = status.getSvid(i),
+                        constellationType = status.getConstellationType(i),
+                        usedInFix = status.usedInFix(i)
                     )
                 }
-                _satellites.value = satList
             }
         }
 
         try {
-            locationManager.registerGnssStatusCallback(context.mainExecutor, gnssCallback!!)
+            locationManager.registerGnssStatusCallback(context.mainExecutor, callback)
+            gnssCallback = callback
         } catch (e: SecurityException) {
             Log.e("GnssStatusManager", "Permission denied for GNSS", e)
         }
@@ -56,7 +54,11 @@ class GnssStatusManager(
 
     fun stopListening() {
         gnssCallback?.let {
-            locationManager.unregisterGnssStatusCallback(it)
+            try {
+                locationManager.unregisterGnssStatusCallback(it)
+            } catch (e: IllegalArgumentException) {
+                Log.w("GnssStatusManager", "GNSS callback already unregistered", e)
+            }
             gnssCallback = null
         }
         _satellites.value = emptyList()

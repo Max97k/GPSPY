@@ -24,7 +24,6 @@ import dagger.hilt.android.AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
 
         enableEdgeToEdge()
         setContent {
@@ -33,19 +32,23 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    var permissionsGranted by rememberSaveable { mutableStateOf(checkPermissions()) }
+                    var showPermissionFlow by rememberSaveable { mutableStateOf(!hasForegroundLocation()) }
 
                     LifecycleResumeEffect(Unit) {
-                        permissionsGranted = checkPermissions()
+                        if (!hasForegroundLocation()) {
+                            showPermissionFlow = true
+                        } else if (showPermissionFlow && hasBackgroundLocation()) {
+                            showPermissionFlow = false
+                        }
                         onPauseOrDispose { }
                     }
 
-                    if (permissionsGranted) {
+                    if (!showPermissionFlow) {
                         MainScreen()
                     } else {
                         PermissionScreen(
                             onPermissionsGranted = {
-                                permissionsGranted = true
+                                showPermissionFlow = false
                             }
                         )
                     }
@@ -54,12 +57,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun checkPermissions(): Boolean {
-        val fineLocation = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        val coarseLocation = checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        val backgroundLocation = checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED
-        val notifications = checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+    private fun hasForegroundLocation(): Boolean {
+        return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    }
 
-        return fineLocation && coarseLocation && backgroundLocation && notifications
+    private fun hasBackgroundLocation(): Boolean {
+        return checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED
     }
 }

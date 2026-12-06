@@ -1,5 +1,6 @@
 package com.gpsspy.gpstracker.ui.screens
 
+import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -14,6 +15,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -23,13 +25,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gpsspy.gpstracker.R
 import com.gpsspy.gpstracker.data.database.routine.RoutineState
 import com.gpsspy.gpstracker.ui.viewmodels.RoutineAnalysisViewModel
+import com.gpsspy.gpstracker.utils.RoutineExportHelper
+import kotlinx.coroutines.launch
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
 
 @Composable
 fun RoutineAnalysisScreen(
@@ -40,6 +45,7 @@ fun RoutineAnalysisScreen(
     val currentDate by viewModel.currentDate.collectAsStateWithLifecycle()
     val summary by viewModel.routineSummary.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     val dateFormat = remember { DateTimeFormatter.ofPattern("yyyy-MM-dd") }
 
@@ -136,12 +142,7 @@ fun RoutineAnalysisScreen(
                                 var startAngle = -90f
                                 currentSummary.stateDurations.forEach { (state, duration) ->
                                     val sweepAngle = (duration.toFloat() / totalDuration) * 360f
-                                    val color = when (state) {
-                                        RoutineState.HOME -> Color(0xFF42A5F5) // Blue
-                                        RoutineState.WORK -> Color(0xFF66BB6A) // Green
-                                        RoutineState.MOVING -> Color(0xFFEF5350) // Red
-                                        RoutineState.OUTDOOR_STAY -> Color(0xFFFFA726) // Orange
-                                    }
+                                    val color = routineStateColor(state)
                                     drawArc(
                                         color = color,
                                         startAngle = startAngle,
@@ -154,12 +155,12 @@ fun RoutineAnalysisScreen(
                             }
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(
-                                    text = "${totalHours}h ${totalMinutes}m",
+                                    text = stringResource(R.string.analysis_duration_format, totalHours, totalMinutes),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "Total",
+                                    text = stringResource(R.string.analysis_total),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -183,13 +184,9 @@ fun RoutineAnalysisScreen(
                             currentSummary.stateDurations.forEach { (state, durationMs) ->
                                 val hours = TimeUnit.MILLISECONDS.toHours(durationMs)
                                 val minutes = TimeUnit.MILLISECONDS.toMinutes(durationMs) % 60
-                                val percentage = Math.round((durationMs.toDouble() / totalDuration) * 100).toInt()
-                                val color = when (state) {
-                                    RoutineState.HOME -> Color(0xFF42A5F5)
-                                    RoutineState.WORK -> Color(0xFF66BB6A)
-                                    RoutineState.MOVING -> Color(0xFFEF5350)
-                                    RoutineState.OUTDOOR_STAY -> Color(0xFFFFA726)
-                                }
+                                val percentage = ((durationMs.toDouble() / totalDuration) * 100).roundToInt()
+                                val color = routineStateColor(state)
+                                val stateLabel = routineStateLabel(state)
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier.fillMaxWidth()
@@ -201,15 +198,15 @@ fun RoutineAnalysisScreen(
                                     )
                                     Spacer(modifier = Modifier.width(12.dp))
                                     Text(
-                                        text = state.name,
+                                        text = stringResource(
+                                            R.string.analysis_legend_format,
+                                            stateLabel,
+                                            percentage,
+                                            hours,
+                                            minutes
+                                        ),
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.SemiBold
-                                    )
-                                    Spacer(modifier = Modifier.weight(1f))
-                                    Text(
-                                        text = "$percentage% (${hours}h ${minutes}m)",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
@@ -247,7 +244,20 @@ fun RoutineAnalysisScreen(
             Spacer(modifier = Modifier.height(24.dp))
 
             Button(
-                onClick = { viewModel.exportAndShareJson(context) },
+                onClick = {
+                    val json = viewModel.buildRoutineJson()
+                    if (json == null) {
+                        Toast.makeText(context, context.getString(R.string.toast_no_data), Toast.LENGTH_SHORT).show()
+                    } else {
+                        scope.launch {
+                            RoutineExportHelper.exportAndShareJson(
+                                context = context,
+                                jsonContent = json,
+                                fileName = viewModel.getExportFileName()
+                            )
+                        }
+                    }
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 52.dp)
@@ -261,4 +271,19 @@ fun RoutineAnalysisScreen(
             }
         }
     }
+}
+
+private fun routineStateColor(state: RoutineState): Color = when (state) {
+    RoutineState.HOME -> Color(0xFF42A5F5) // Blue
+    RoutineState.WORK -> Color(0xFF66BB6A) // Green
+    RoutineState.MOVING -> Color(0xFFEF5350) // Red
+    RoutineState.OUTDOOR_STAY -> Color(0xFFFFA726) // Orange
+}
+
+@Composable
+private fun routineStateLabel(state: RoutineState): String = when (state) {
+    RoutineState.HOME -> stringResource(R.string.routine_state_home)
+    RoutineState.WORK -> stringResource(R.string.routine_state_work)
+    RoutineState.MOVING -> stringResource(R.string.routine_state_moving)
+    RoutineState.OUTDOOR_STAY -> stringResource(R.string.routine_state_outdoor_stay)
 }

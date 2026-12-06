@@ -1,11 +1,14 @@
 package com.gpsspy.gpstracker.ui.viewmodels
 
+import android.location.Location
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.gpsspy.gpstracker.data.database.LocationDao
 import com.gpsspy.gpstracker.data.preferences.SettingsRepository
+import com.gpsspy.gpstracker.service.GnssSatelliteInfo
+import com.gpsspy.gpstracker.service.GnssStatusManager
+import com.gpsspy.gpstracker.service.TrackingStateRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
-import com.gpsspy.gpstracker.service.LocationTrackingService
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -16,15 +19,15 @@ import javax.inject.Inject
 class TrackingViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val locationDao: LocationDao,
-    private val gnssStatusManager: com.gpsspy.gpstracker.service.GnssStatusManager
+    private val gnssStatusManager: GnssStatusManager,
+    private val trackingStateRepository: TrackingStateRepository
 ) : ViewModel() {
 
-    // Observe tracking state directly from the Foreground Service
-    val isTracking: StateFlow<Boolean> = LocationTrackingService.isTracking
+    val isTracking: StateFlow<Boolean> = trackingStateRepository.isTracking
 
-    val currentLocation: StateFlow<android.location.Location?> = LocationTrackingService.currentLocation
+    val currentLocation: StateFlow<Location?> = trackingStateRepository.currentLocation
 
-    val satellites: StateFlow<List<com.gpsspy.gpstracker.service.GnssSatelliteInfo>> = gnssStatusManager.satellites
+    val satellites: StateFlow<List<GnssSatelliteInfo>> = gnssStatusManager.satellites
 
     val trackingFrequencyMs: StateFlow<Long> = settingsRepository.trackingFrequencyFlow.stateIn(
         scope = viewModelScope,
@@ -43,6 +46,9 @@ class TrackingViewModel @Inject constructor(
     }
 
     suspend fun getPointsForSession(sessionId: Long) = locationDao.getLocationPointsForSessionSync(sessionId)
+
+    suspend fun getPointsBatchForSession(sessionId: Long, limit: Int, offset: Int) =
+        locationDao.getLocationPointsBatch(sessionId, limit, offset)
 }
 
 

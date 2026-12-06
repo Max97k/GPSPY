@@ -1,6 +1,7 @@
 package com.gpsspy.gpstracker.utils
 
 import com.gpsspy.gpstracker.data.database.LocationPoint
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -77,5 +78,60 @@ class GpxGeneratorTest {
         val gpx = GpxGenerator.generateGpx(emptyList(), sessionName)
 
         assertTrue(gpx.contains("<name>Test &amp; &lt;Run&gt; &quot;1&quot; &apos;2&apos;</name>"))
+    }
+
+    @Test
+    fun generateGpx_verySmallCoordinates_formatsWithoutScientificNotationAndSkipsNonFinite() {
+        val timestamp = 1704067200000L
+        val points = listOf(
+            LocationPoint(
+                id = 1,
+                sessionId = 1,
+                latitude = 0.000012,
+                longitude = -0.000034,
+                altitude = Double.NaN,
+                speed = 0f,
+                bearing = 0f,
+                timestamp = timestamp
+            ),
+            LocationPoint(
+                id = 2,
+                sessionId = 1,
+                latitude = Double.POSITIVE_INFINITY,
+                longitude = 121.0,
+                altitude = 10.0,
+                speed = 0f,
+                bearing = 0f,
+                timestamp = timestamp + 1000
+            )
+        )
+
+        val gpx = GpxGenerator.generateGpx(points, "Edge Cases")
+        assertTrue(gpx.contains("<trkpt lat=\"0.000012\" lon=\"-0.000034\">"))
+        assertTrue(gpx.contains("<ele>0.0</ele>"))
+        assertFalse(gpx.contains("E-"))
+        assertFalse(gpx.contains("Infinity"))
+    }
+
+    @Test
+    fun writeGpxStreaming_multipleBatches_writesAllPoints() = runBlocking {
+        val allPoints = (1..5).map { i ->
+            LocationPoint(
+                id = i.toLong(),
+                sessionId = 1,
+                latitude = 25.0 + i * 0.001,
+                longitude = 121.5 + i * 0.001,
+                altitude = 10.0 + i,
+                speed = 1f,
+                bearing = 0f,
+                timestamp = 1704067200000L + i * 1000L
+            )
+        }
+        val sb = StringBuilder()
+        val hasData = GpxGenerator.writeGpxStreaming(sb, "Streamed", batchSize = 2) { limit, offset ->
+            allPoints.drop(offset).take(limit)
+        }
+        assertTrue(hasData)
+        assertEquals(5, "<trkpt ".toRegex().findAll(sb.toString()).count())
     }
 }

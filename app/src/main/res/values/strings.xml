@@ -7,6 +7,7 @@
     <string name="perm_bg_title">Background Location Required</string>
     <string name="perm_bg_description">GPS Tracker collects location data to enable recording of your 3D movement trajectory even when the app is closed or not in use. This is necessary for long hikes or flights where you might turn off your screen to save battery.</string>
     <string name="perm_understand_button">I Understand</string>
+    <string name="perm_skip_bg_button">Not Now (Foreground Only)</string>
     <string name="tab_record">Record</string>
     <string name="tab_manager">Manager</string>
     <string name="gps_disabled_title">GPS is Disabled</string>
@@ -71,4 +72,23 @@
     <string name="perm_open_settings">Open System Settings</string>
     <string name="setup_required_title">Setup Required</string>
     <string name="setup_required_desc">To automatically analyze your routine and see the Pie Chart, please go to the Settings tab to configure your Home and Work locations.</string>
+    <string name="track_latitude">Latitude</string>
+    <string name="track_longitude">Longitude</string>
+    <string name="track_msl_altitude">MSL Altitude</string>
+    <string name="track_speed">Speed</string>
+    <string name="track_gnss_in_fix">%1$d / %2$d in fix</string>
+    <string name="track_gnss_searching">Searching for satellites…</string>
+    <string name="track_gnss_unknown">Unknown (%1$d)</string>
+    <string name="track_gnss_used_desc">Used in fix</string>
+    <string name="analysis_total">Total</string>
+    <string name="analysis_duration_format">%1$dh %2$dm</string>
+    <string name="routine_state_home">Home</string>
+    <string name="routine_state_work">Work</string>
+    <string name="routine_state_moving">Moving</string>
+    <string name="routine_state_outdoor_stay">Outdoor Stay</string>
+    <string name="chooser_export_routine">Export Routine Analysis</string>
+    <string name="settings_toast_geocoder_unavailable">Geocoder service is unavailable on this device</string>
+    <string name="settings_toast_address_not_found">Address not found</string>
+    <string name="settings_toast_coordinates_not_found">Address coordinates not found</string>
+    <string name="settings_toast_unknown_error">Unknown error</string>
 </resources>

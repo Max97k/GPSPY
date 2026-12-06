@@ -1,25 +1,32 @@
 package com.gpsspy.gpstracker.service
 
-import android.annotation.SuppressLint
+import android.Manifest
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.util.Log
 import com.google.android.gms.location.ActivityRecognition
 import com.google.android.gms.location.ActivityRecognitionClient
+import com.google.android.gms.location.ActivityTransition
+import com.google.android.gms.location.ActivityTransitionEvent
+import com.google.android.gms.location.ActivityTransitionRequest
 import com.google.android.gms.location.DetectedActivity
-import com.gpsspy.gpstracker.data.database.routine.RoutineAnalysis
 import com.gpsspy.gpstracker.data.database.routine.RoutineAnalysisDao
 import com.gpsspy.gpstracker.data.database.routine.RoutineState
 import com.gpsspy.gpstracker.data.preferences.SettingsRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -27,22 +34,29 @@ import javax.inject.Singleton
 class RoutineAnalysisManager @Inject constructor(
     @ApplicationContext private val context: Context,
     private val routineAnalysisDao: RoutineAnalysisDao,
-    private val settingsRepository: SettingsRepository
+    private val settingsRepository: SettingsRepository,
+    private val trackingStateRepository: TrackingStateRepository
 ) {
     private val activityRecognitionClient: ActivityRecognitionClient = ActivityRecognition.getClient(context)
-    
-    // We will update this from ActivityUpdateReceiver (-1 = unknown, otherwise DetectedActivity.* constants)
-    private val _currentPhysicalActivity = MutableStateFlow<Int>(-1)
+
+    // Updated from ActivityUpdateReceiver (-1 = unknown, otherwise DetectedActivity.* constants)
+    private val _currentPhysicalActivity = MutableStateFlow(-1)
     val currentPhysicalActivity: StateFlow<Int> = _currentPhysicalActivity.asStateFlow()
 
-    private var stillStartTime: Long? = null
-    private var currentRoutineState: RoutineState? = null
+    private val stateMutex = Mutex()
+    private val stateMachine = RoutineStateMachine()
+    private var isStateRestored = false
+    private var stillTimerJob: Job? = null
     private val managerScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-    
-    // Settings cache
+
+    @Volatile
     private var homeLocation: Pair<Double?, Double?> = Pair(null, null)
+
+    @Volatile
     private var workLocation: Pair<Double?, Double?> = Pair(null, null)
-    private var analysisRadius: Float = 100f
+
+    @Volatile
+    private var analysisRadius: Float = SettingsRepository.DEFAULT_ANALYSIS_RADIUS
 
     private val pendingIntent: PendingIntent by lazy {
         val intent = Intent(context, ActivityUpdateReceiver::class.java)
@@ -60,112 +74,182 @@ class RoutineAnalysisManager @Inject constructor(
         managerScope.launch {
             settingsRepository.analysisRadiusFlow.collect { analysisRadius = it }
         }
-        
         managerScope.launch {
-            // Restore current state from DB on boot/init
-            val lastState = routineAnalysisDao.getCurrentState()
-            if (lastState != null) {
-                currentRoutineState = lastState.state
+            stateMutex.withLock {
+                ensureStateRestored()
             }
         }
     }
 
-    @SuppressLint("MissingPermission") // Caller should check permissions
     fun startListening() {
-        val detectionIntervalMillis = 10_000L // 10 seconds
-        val task = activityRecognitionClient.requestActivityUpdates(
-            detectionIntervalMillis,
-            pendingIntent
-        )
-
-        task.addOnSuccessListener {
-            Log.d("RoutineAnalysisManager", "Successfully requested activity updates")
+        if (context.checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION) != PackageManager.PERMISSION_GRANTED) {
+            Log.w("RoutineAnalysisManager", "Cannot start activity transitions: ACTIVITY_RECOGNITION not granted")
+            return
         }
-        task.addOnFailureListener { e ->
-            Log.e("RoutineAnalysisManager", "Failed to request activity updates", e)
+
+        val transitions = buildList {
+            for (activityType in TRACKED_ACTIVITIES) {
+                add(
+                    ActivityTransition.Builder()
+                        .setActivityType(activityType)
+                        .setActivityTransition(ActivityTransition.ACTIVITY_TRANSITION_ENTER)
+                        .build()
+                )
+                add(
+                    ActivityTransition.Builder()
+                        .setActivityType(activityType)
+                        .setActivityTransition(ActivityTransition.ACTIVITY_TRANSITION_EXIT)
+                        .build()
+                )
+            }
+        }
+        val request = ActivityTransitionRequest(transitions)
+
+        try {
+            activityRecognitionClient.requestActivityTransitionUpdates(request, pendingIntent)
+                .addOnSuccessListener {
+                    Log.d("RoutineAnalysisManager", "Successfully requested activity transition updates")
+                }
+                .addOnFailureListener { e ->
+                    Log.e("RoutineAnalysisManager", "Failed to request activity transition updates", e)
+                }
+        } catch (e: SecurityException) {
+            Log.e("RoutineAnalysisManager", "SecurityException requesting activity transition updates", e)
         }
     }
 
     fun stopListening() {
-        val task = activityRecognitionClient.removeActivityUpdates(pendingIntent)
-        task.addOnSuccessListener {
-            Log.d("RoutineAnalysisManager", "Successfully removed activity updates")
+        managerScope.launch {
+            stateMutex.withLock {
+                stillTimerJob?.cancel()
+                stillTimerJob = null
+            }
         }
-        task.addOnFailureListener { e ->
-            Log.e("RoutineAnalysisManager", "Failed to remove activity updates", e)
+
+        if (context.checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION) != PackageManager.PERMISSION_GRANTED) {
+            Log.w("RoutineAnalysisManager", "Skipping transition removal: ACTIVITY_RECOGNITION not granted")
+            return
+        }
+
+        try {
+            activityRecognitionClient.removeActivityTransitionUpdates(pendingIntent)
+                .addOnSuccessListener {
+                    Log.d("RoutineAnalysisManager", "Successfully removed activity transition updates")
+                }
+                .addOnFailureListener { e ->
+                    Log.e("RoutineAnalysisManager", "Failed to remove activity transition updates", e)
+                }
+        } catch (e: SecurityException) {
+            Log.e("RoutineAnalysisManager", "SecurityException removing activity transition updates", e)
         }
     }
-    
-    fun updateDetectedActivity(activityType: Int) {
-        _currentPhysicalActivity.value = activityType
-        Log.d("RoutineAnalysisManager", "Detected Activity updated to type: $activityType")
 
-        managerScope.launch {
-            val now = System.currentTimeMillis()
-            val isMoving = activityType == DetectedActivity.IN_VEHICLE || activityType == DetectedActivity.ON_BICYCLE || activityType == DetectedActivity.WALKING || activityType == DetectedActivity.RUNNING
-            
-            if (activityType == DetectedActivity.STILL) {
-                if (stillStartTime == null) {
-                    stillStartTime = now
-                } else {
-                    val durationMs = now - stillStartTime!!
-                    if (durationMs >= 5 * 60 * 1000) { // 5 minutes
-                        val newState = determineStillLocationState()
-                        if (currentRoutineState != newState) {
-                            commitStateTransition(newState, stillStartTime!!)
+    suspend fun handleActivityTransitions(events: List<ActivityTransitionEvent>) {
+        stateMutex.withLock {
+            ensureStateRestored()
+
+            for (event in events) {
+                val now = System.currentTimeMillis()
+                val activityType = event.activityType
+                val isMoving = activityType in MOVING_ACTIVITIES
+
+                if (event.transitionType == ActivityTransition.ACTIVITY_TRANSITION_ENTER) {
+                    _currentPhysicalActivity.value = activityType
+                    Log.d("RoutineAnalysisManager", "Transition ENTER for activity: $activityType")
+
+                    if (activityType == DetectedActivity.STILL) {
+                        val transition = stateMachine.onStillEntered(
+                            nowMs = now,
+                            location = currentGeoPoint(),
+                            home = homeGeoPoint(),
+                            work = workGeoPoint(),
+                            radiusMeters = analysisRadius
+                        )
+                        if (transition != null) {
+                            commitTransition(transition)
+                        } else if (stillTimerJob?.isActive != true) {
+                            stillTimerJob = managerScope.launch {
+                                delay(RoutineStateMachine.DEFAULT_STILL_DEBOUNCE_MS)
+                                stateMutex.withLock {
+                                    ensureStateRestored()
+                                    val delayedTransition = stateMachine.evaluatePendingStill(
+                                        nowMs = System.currentTimeMillis(),
+                                        location = currentGeoPoint(),
+                                        home = homeGeoPoint(),
+                                        work = workGeoPoint(),
+                                        radiusMeters = analysisRadius
+                                    )
+                                    if (delayedTransition != null) {
+                                        commitTransition(delayedTransition)
+                                    }
+                                }
+                            }
+                        }
+                    } else if (isMoving) {
+                        stillTimerJob?.cancel()
+                        stillTimerJob = null
+                        val transition = stateMachine.onMovingEntered(now)
+                        if (transition != null) {
+                            commitTransition(transition)
                         }
                     }
-                }
-            } else if (isMoving) {
-                // Cancel debounce timer
-                stillStartTime = null
-                
-                if (currentRoutineState != RoutineState.MOVING) {
-                    // Transition immediately
-                    commitStateTransition(RoutineState.MOVING, now)
+                } else if (event.transitionType == ActivityTransition.ACTIVITY_TRANSITION_EXIT) {
+                    Log.d("RoutineAnalysisManager", "Transition EXIT for activity: $activityType")
+                    if (activityType == DetectedActivity.STILL) {
+                        stillTimerJob?.cancel()
+                        stillTimerJob = null
+                        stateMachine.onStillExited()
+                    }
                 }
             }
         }
     }
 
-    private suspend fun commitStateTransition(newState: RoutineState, startTime: Long) {
-        Log.d("RoutineAnalysisManager", "State transition: $currentRoutineState -> $newState at $startTime")
-        currentRoutineState = newState
-        
-        val latestRoutine = routineAnalysisDao.getCurrentState()
-        if (latestRoutine != null) {
-            val closedRoutine = latestRoutine.copy(endTime = startTime - 1)
-            routineAnalysisDao.update(closedRoutine)
+    private suspend fun ensureStateRestored() {
+        if (!isStateRestored) {
+            val lastState = routineAnalysisDao.getCurrentState()
+            stateMachine.restoreState(lastState?.state)
+            isStateRestored = true
         }
-        
-        routineAnalysisDao.insert(
-            RoutineAnalysis(
-                startTime = startTime,
-                endTime = null,
-                state = newState
-            )
+    }
+
+    private suspend fun commitTransition(transition: RoutineTransition) {
+        Log.d(
+            "RoutineAnalysisManager",
+            "State transition committed: ${transition.newState} at ${transition.startTime}"
         )
+        routineAnalysisDao.transitionToState(transition.newState, transition.startTime)
     }
 
-    private fun determineStillLocationState(): RoutineState {
-        val currentLocation = LocationTrackingService.currentLocation.value ?: return RoutineState.OUTDOOR_STAY
-
-        val homeMatched = checkLocationMatch(currentLocation, homeLocation.first, homeLocation.second)
-        if (homeMatched) return RoutineState.HOME
-
-        val workMatched = checkLocationMatch(currentLocation, workLocation.first, workLocation.second)
-        if (workMatched) return RoutineState.WORK
-
-        return RoutineState.OUTDOOR_STAY
+    private fun currentGeoPoint(): GeoPoint? {
+        val loc = trackingStateRepository.currentLocation.value ?: return null
+        return GeoPoint(loc.latitude, loc.longitude)
     }
 
-    private fun checkLocationMatch(currentLoc: android.location.Location, targetLat: Double?, targetLng: Double?): Boolean {
-        if (targetLat == null || targetLng == null) return false
-        val target = android.location.Location("").apply {
-            latitude = targetLat
-            longitude = targetLng
-        }
-        val distance = currentLoc.distanceTo(target)
-        return distance <= analysisRadius
+    private fun homeGeoPoint(): GeoPoint? {
+        val (lat, lng) = homeLocation
+        return if (lat != null && lng != null) GeoPoint(lat, lng) else null
+    }
+
+    private fun workGeoPoint(): GeoPoint? {
+        val (lat, lng) = workLocation
+        return if (lat != null && lng != null) GeoPoint(lat, lng) else null
+    }
+
+    companion object {
+        private val MOVING_ACTIVITIES = setOf(
+            DetectedActivity.IN_VEHICLE,
+            DetectedActivity.ON_BICYCLE,
+            DetectedActivity.WALKING,
+            DetectedActivity.RUNNING
+        )
+
+        private val TRACKED_ACTIVITIES = listOf(
+            DetectedActivity.STILL,
+            DetectedActivity.WALKING,
+            DetectedActivity.RUNNING,
+            DetectedActivity.ON_BICYCLE,
+            DetectedActivity.IN_VEHICLE
+        )
     }
 }

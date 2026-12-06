@@ -8,4 +8,7 @@
     <string name="wear_ready">Ready</string>
     <string name="wear_alt_format">Alt: %1$.1fm</string>
     <string name="wear_lat_lon_format">Lat: %1$.4f\nLon: %2$.4f</string>
+    <string name="wear_notif_title">GPSPY Standalone</string>
+    <string name="wear_notif_desc">Recording location autonomously...</string>
+    <string name="wear_ongoing_status">Recording GPS</string>
 </resources>

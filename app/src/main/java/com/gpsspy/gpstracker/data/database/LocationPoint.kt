@@ -1,9 +1,18 @@
 package com.gpsspy.gpstracker.data.database
 
-import androidx.room.Entity
-import androidx.room.PrimaryKey
+import androidx.room3.Entity
+import androidx.room3.Index
+import androidx.room3.PrimaryKey
 
-@Entity(tableName = "location_points")
+@Entity(
+    tableName = "location_points",
+    indices = [
+        Index(
+            name = "index_location_points_sessionId_timestamp",
+            value = ["sessionId", "timestamp"]
+        )
+    ]
+)
 data class LocationPoint(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val sessionId: Long, // Group points by tracking session

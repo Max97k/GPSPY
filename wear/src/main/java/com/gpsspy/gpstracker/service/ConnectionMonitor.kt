@@ -7,6 +7,10 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.util.Log
 import com.google.android.gms.wearable.Wearable
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class ConnectionMonitor(private val context: Context) {
 
@@ -20,8 +24,11 @@ class ConnectionMonitor(private val context: Context) {
                 // Connection lost while tracking was active -> Start standalone fallback
                 startFallbackService()
             } else if (isConnectedToPhone) {
-                // Connected -> Stop fallback if it was running, merge data, and rely on phone
+                // Connected -> Stop fallback if it was running, and flush any buffered offline tracks
                 stopFallbackService()
+                CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                    WearOfflineTrackSyncer.syncPendingTracks(context.applicationContext)
+                }
             }
         }.addOnFailureListener {
             Log.e("ConnectionMonitor", "Failed to retrieve connected nodes", it)
@@ -51,9 +58,7 @@ class ConnectionMonitor(private val context: Context) {
     }
 
     private fun stopFallbackService() {
-        val intent = Intent(context, WearLocationService::class.java).apply {
-            action = WearLocationService.ACTION_STOP
-        }
-        context.startService(intent)
+        val intent = Intent(context, WearLocationService::class.java)
+        context.stopService(intent)
     }
 }
