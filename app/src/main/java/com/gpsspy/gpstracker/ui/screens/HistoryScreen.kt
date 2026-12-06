@@ -11,6 +11,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -25,7 +27,6 @@ import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 @Composable
 fun HistoryScreen(
@@ -33,6 +34,7 @@ fun HistoryScreen(
     viewModel: HistoryViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val sessions by viewModel.sessions.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var sessionToDelete by remember { mutableStateOf<SessionSummary?>(null) }
@@ -133,7 +135,7 @@ fun HistoryScreen(
                                     viewModel.getPointsBatchForSession(session.sessionId, limit, offset)
                                 }
                                 if (!exported) {
-                                    Toast.makeText(context, context.getString(R.string.toast_no_data), Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, resources.getString(R.string.toast_no_data), Toast.LENGTH_SHORT).show()
                                 }
                             }
                         },
@@ -154,6 +156,7 @@ fun SessionItem(
     onExport: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val locale = LocalLocale.current.platformLocale
     val formatter = remember {
         DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(ZoneId.systemDefault())
     }
@@ -161,7 +164,7 @@ fun SessionItem(
     val durationSec = session.durationMs / 1000
     val durationMin = durationSec / 60
     val durationRemSec = durationSec % 60
-    val durationStr = String.format(Locale.getDefault(), "%02d:%02d", durationMin, durationRemSec)
+    val durationStr = String.format(locale, "%02d:%02d", durationMin, durationRemSec)
 
     ElevatedCard(
         modifier = modifier.fillMaxWidth(),

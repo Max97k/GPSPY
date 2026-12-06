@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -45,6 +46,7 @@ fun RoutineAnalysisScreen(
     val currentDate by viewModel.currentDate.collectAsStateWithLifecycle()
     val summary by viewModel.routineSummary.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
 
     val dateFormat = remember { DateTimeFormatter.ofPattern("yyyy-MM-dd") }
@@ -247,7 +249,7 @@ fun RoutineAnalysisScreen(
                 onClick = {
                     val json = viewModel.buildRoutineJson()
                     if (json == null) {
-                        Toast.makeText(context, context.getString(R.string.toast_no_data), Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, resources.getString(R.string.toast_no_data), Toast.LENGTH_SHORT).show()
                     } else {
                         scope.launch {
                             RoutineExportHelper.exportAndShareJson(

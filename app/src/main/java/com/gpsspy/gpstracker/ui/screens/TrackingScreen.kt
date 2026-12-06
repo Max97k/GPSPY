@@ -23,6 +23,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -34,7 +36,6 @@ import com.gpsspy.gpstracker.service.LocationTrackingService
 import com.gpsspy.gpstracker.ui.viewmodels.TrackingViewModel
 import com.gpsspy.gpstracker.utils.GpxExportHelper
 import kotlinx.coroutines.launch
-import java.util.Locale
 import kotlin.math.roundToLong
 
 private val CONSTELLATION_MAP = mapOf(
@@ -47,6 +48,8 @@ fun TrackingScreen(
     viewModel: TrackingViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
+    val locale = LocalLocale.current.platformLocale
     val isTracking by viewModel.isTracking.collectAsStateWithLifecycle()
     val frequencyMs by viewModel.trackingFrequencyMs.collectAsStateWithLifecycle()
     val currentLocation by viewModel.currentLocation.collectAsStateWithLifecycle()
@@ -211,7 +214,7 @@ fun TrackingScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                text = String.format(Locale.getDefault(), "%.6f°", currentLocation?.latitude ?: 0.0),
+                                text = String.format(locale, "%.6f°", currentLocation?.latitude ?: 0.0),
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -223,7 +226,7 @@ fun TrackingScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                text = String.format(Locale.getDefault(), "%.6f°", currentLocation?.longitude ?: 0.0),
+                                text = String.format(locale, "%.6f°", currentLocation?.longitude ?: 0.0),
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -248,7 +251,7 @@ fun TrackingScreen(
                                 currentLocation?.altitude
                             } ?: 0.0
                             Text(
-                                text = String.format(Locale.getDefault(), "%.1f m", displayAltitude),
+                                text = String.format(locale, "%.1f m", displayAltitude),
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -260,7 +263,7 @@ fun TrackingScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                text = String.format(Locale.getDefault(), "%.1f m/s", currentLocation?.speed ?: 0f),
+                                text = String.format(locale, "%.1f m/s", currentLocation?.speed ?: 0f),
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -429,10 +432,10 @@ fun TrackingScreen(
                             viewModel.getPointsBatchForSession(sessionId, limit, offset)
                         }
                         if (!exported) {
-                            Toast.makeText(context, context.getString(R.string.toast_no_data), Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, resources.getString(R.string.toast_no_data), Toast.LENGTH_SHORT).show()
                         }
                     } else {
-                        Toast.makeText(context, context.getString(R.string.toast_no_sessions), Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, resources.getString(R.string.toast_no_sessions), Toast.LENGTH_SHORT).show()
                     }
                 }
             },

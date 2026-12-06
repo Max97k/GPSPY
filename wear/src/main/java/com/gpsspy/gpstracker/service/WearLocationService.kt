@@ -89,7 +89,7 @@ class WearLocationService : Service() {
         }
 
         val activityIntent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
         val touchIntent = PendingIntent.getActivity(
             this,

@@ -28,7 +28,6 @@ import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.lazy.rememberTransformationSpec
 import androidx.wear.compose.material3.lazy.transformedHeight
 import com.gpsspy.gpstracker.wear.R
-import java.util.Locale
 
 @Composable
 fun DashboardScreen(
@@ -68,9 +67,8 @@ fun DashboardScreen(
 
                         item {
                             Text(
-                                text = String.format(
-                                    Locale.getDefault(),
-                                    stringResource(R.string.wear_alt_format),
+                                text = stringResource(
+                                    R.string.wear_alt_format,
                                     uiState.altitude
                                 ),
                                 style = MaterialTheme.typography.displayMedium,
@@ -81,9 +79,8 @@ fun DashboardScreen(
 
                         item {
                             Text(
-                                text = String.format(
-                                    Locale.getDefault(),
-                                    stringResource(R.string.wear_lat_lon_format),
+                                text = stringResource(
+                                    R.string.wear_lat_lon_format,
                                     uiState.latitude,
                                     uiState.longitude
                                 ),

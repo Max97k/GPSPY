@@ -13,6 +13,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -23,7 +25,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gpsspy.gpstracker.R
 import com.gpsspy.gpstracker.ui.viewmodels.SettingsEvent
 import com.gpsspy.gpstracker.ui.viewmodels.SettingsViewModel
-import java.util.Locale
 
 @Composable
 fun SettingsScreen(
@@ -31,6 +32,8 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
+    val locale = LocalLocale.current.platformLocale
     val keyboardController = LocalSoftwareKeyboardController.current
 
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -48,7 +51,7 @@ fun SettingsScreen(
                     homeAddressState.clearText()
                     Toast.makeText(
                         context,
-                        context.getString(R.string.settings_toast_home_updated),
+                        resources.getString(R.string.settings_toast_home_updated),
                         Toast.LENGTH_SHORT
                     ).show()
                 }
@@ -56,23 +59,23 @@ fun SettingsScreen(
                     workAddressState.clearText()
                     Toast.makeText(
                         context,
-                        context.getString(R.string.settings_toast_work_updated),
+                        resources.getString(R.string.settings_toast_work_updated),
                         Toast.LENGTH_SHORT
                     ).show()
                 }
                 SettingsEvent.GeocoderUnavailable -> {
                     Toast.makeText(
                         context,
-                        context.getString(R.string.settings_toast_geocoder_unavailable),
+                        resources.getString(R.string.settings_toast_geocoder_unavailable),
                         Toast.LENGTH_SHORT
                     ).show()
                 }
                 SettingsEvent.AddressNotFound -> {
                     Toast.makeText(
                         context,
-                        context.getString(
+                        resources.getString(
                             R.string.settings_toast_error,
-                            context.getString(R.string.settings_toast_address_not_found)
+                            resources.getString(R.string.settings_toast_address_not_found)
                         ),
                         Toast.LENGTH_SHORT
                     ).show()
@@ -80,18 +83,18 @@ fun SettingsScreen(
                 SettingsEvent.CoordinatesNotFound -> {
                     Toast.makeText(
                         context,
-                        context.getString(
+                        resources.getString(
                             R.string.settings_toast_error,
-                            context.getString(R.string.settings_toast_coordinates_not_found)
+                            resources.getString(R.string.settings_toast_coordinates_not_found)
                         ),
                         Toast.LENGTH_SHORT
                     ).show()
                 }
                 is SettingsEvent.GeocodeError -> {
-                    val reason = event.message ?: context.getString(R.string.settings_toast_unknown_error)
+                    val reason = event.message ?: resources.getString(R.string.settings_toast_unknown_error)
                     Toast.makeText(
                         context,
-                        context.getString(R.string.settings_toast_error, reason),
+                        resources.getString(R.string.settings_toast_error, reason),
                         Toast.LENGTH_SHORT
                     ).show()
                 }
@@ -151,8 +154,8 @@ fun SettingsScreen(
                     Text(
                         text = stringResource(
                             id = R.string.settings_location_current,
-                            String.format(Locale.getDefault(), "%.5f", lat),
-                            String.format(Locale.getDefault(), "%.5f", lng)
+                            String.format(locale, "%.5f", lat),
+                            String.format(locale, "%.5f", lng)
                         ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -216,8 +219,8 @@ fun SettingsScreen(
                     Text(
                         text = stringResource(
                             id = R.string.settings_location_current,
-                            String.format(Locale.getDefault(), "%.5f", lat),
-                            String.format(Locale.getDefault(), "%.5f", lng)
+                            String.format(locale, "%.5f", lat),
+                            String.format(locale, "%.5f", lng)
                         ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

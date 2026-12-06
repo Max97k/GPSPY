@@ -104,7 +104,6 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
 
     override fun onCleared() {
         dataClient.removeListener(dataListener)
-        super.onCleared()
     }
 
     companion object {
