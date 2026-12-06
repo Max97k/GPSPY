@@ -7,11 +7,15 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.room3.Room
 import androidx.sqlite.driver.AndroidSQLiteDriver
+import com.google.android.play.core.appupdate.AppUpdateManager
+import com.google.android.play.core.appupdate.AppUpdateManagerFactory
 import com.gpsspy.gpstracker.data.database.AppDatabase
 import com.gpsspy.gpstracker.data.database.LocationDao
 import com.gpsspy.gpstracker.data.database.routine.RoutineAnalysisDao
 import com.gpsspy.gpstracker.data.preferences.SettingsRepository
 import com.gpsspy.gpstracker.service.GnssStatusManager
+import com.gpsspy.gpstracker.update.AppUpdateRepository
+import com.gpsspy.gpstracker.update.AppUpdateRepositoryImpl
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -66,6 +70,18 @@ object AppModule {
     @Singleton
     fun provideGnssStatusManager(@ApplicationContext context: Context): GnssStatusManager {
         return GnssStatusManager(context)
+    }
+
+    @Provides
+    @Singleton
+    fun provideAppUpdateManager(@ApplicationContext context: Context): AppUpdateManager {
+        return AppUpdateManagerFactory.create(context)
+    }
+
+    @Provides
+    @Singleton
+    fun provideAppUpdateRepository(appUpdateManager: AppUpdateManager): AppUpdateRepository {
+        return AppUpdateRepositoryImpl(appUpdateManager)
     }
 }
 

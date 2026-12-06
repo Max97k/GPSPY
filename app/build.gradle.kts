@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
@@ -7,10 +8,6 @@ plugins {
     alias(libs.plugins.ksp)
     alias(libs.plugins.room3)
 }
-
-val gitCommitCount = providers.exec {
-    commandLine("git", "rev-list", "--count", "HEAD")
-}.standardOutput.asText.map { it.trim().toInt() }.getOrElse(1)
 
 android {
     namespace = "com.gpsspy.gpstracker"
@@ -24,26 +21,41 @@ android {
         applicationId = "com.gpsspy.gpstracker"
         minSdk = 37
         targetSdk = 37
-        versionCode = 100 + gitCommitCount
-        versionName = "1.2.$gitCommitCount"
+        versionCode = (project.findProperty("versionCode") as? String)?.toIntOrNull() ?: 199
+        versionName = (project.findProperty("versionName") as? String) ?: "1.2.99"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    val keystorePropsFile = rootProject.file("keystore.properties")
     signingConfigs {
         create("release") {
-            val keystoreFile = project.findProperty("android.signingConfigs.release.storeFile")?.let { file(it) }
-                ?: file("${layout.buildDirectory.get()}/release.keystore").takeIf { it.exists() }
-                ?: file("${rootDir}/release.keystore").takeIf { it.exists() }
-            if (keystoreFile != null && keystoreFile.exists()) {
-                storeFile = keystoreFile
-                storePassword = (project.findProperty("android.signingConfigs.release.storePassword") as String?)
-                    ?: System.getenv("KEYSTORE_PASSWORD")
-                    ?: System.getenv("STORE_PASSWORD")
-                keyAlias = (project.findProperty("android.signingConfigs.release.keyAlias") as String?)
-                    ?: System.getenv("KEY_ALIAS")
-                keyPassword = (project.findProperty("android.signingConfigs.release.keyPassword") as String?)
-                    ?: System.getenv("KEY_PASSWORD")
+            if (keystorePropsFile.exists()) {
+                val props = Properties().apply {
+                    keystorePropsFile.inputStream().use { load(it) }
+                }
+                val propStoreFile = props.getProperty("storeFile")?.takeIf { it.isNotBlank() }?.let { rootProject.file(it) }
+                if (propStoreFile != null && propStoreFile.exists()) {
+                    storeFile = propStoreFile
+                    storePassword = props.getProperty("storePassword")
+                    keyAlias = props.getProperty("keyAlias")
+                    keyPassword = props.getProperty("keyPassword")
+                }
+            }
+            if (storeFile == null) {
+                val keystoreFile = project.findProperty("android.signingConfigs.release.storeFile")?.let { file(it) }
+                    ?: file("${layout.buildDirectory.get()}/release.keystore").takeIf { it.exists() }
+                    ?: file("${rootDir}/release.keystore").takeIf { it.exists() }
+                if (keystoreFile != null && keystoreFile.exists()) {
+                    storeFile = keystoreFile
+                    storePassword = (project.findProperty("android.signingConfigs.release.storePassword") as String?)
+                        ?: System.getenv("KEYSTORE_PASSWORD")
+                        ?: System.getenv("STORE_PASSWORD")
+                    keyAlias = (project.findProperty("android.signingConfigs.release.keyAlias") as String?)
+                        ?: System.getenv("KEY_ALIAS")
+                    keyPassword = (project.findProperty("android.signingConfigs.release.keyPassword") as String?)
+                        ?: System.getenv("KEY_PASSWORD")
+                }
             }
         }
     }
@@ -68,6 +80,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     androidResources {
         generateLocaleConfig = true
@@ -106,10 +119,11 @@ dependencies {
     implementation(libs.androidx.compose.material3.adaptive.navigation.suite)
     implementation(libs.androidx.compose.material.icons.extended)
 
-    // Play Services Location & Wearable
+    // Play Services Location, Wearable & In-App Updates
     implementation(libs.play.services.location)
     implementation(libs.play.services.wearable)
     implementation(libs.kotlinx.coroutines.play.services)
+    implementation(libs.google.app.update)
 
     // Room 3
     implementation(libs.androidx.room3.runtime)

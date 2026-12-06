@@ -91,4 +91,16 @@
     <string name="settings_toast_address_not_found">Address not found</string>
     <string name="settings_toast_coordinates_not_found">Address coordinates not found</string>
     <string name="settings_toast_unknown_error">Unknown error</string>
+    <string name="settings_app_updates">App Updates</string>
+    <string name="settings_version_info">Version %1$s</string>
+    <string name="update_check_button">Check for updates</string>
+    <string name="update_checking">Checking…</string>
+    <string name="update_now_button">Update now</string>
+    <string name="update_downloading">Downloading update: %1$d%%</string>
+    <string name="update_downloaded">Update ready to install</string>
+    <string name="update_restart_button">Restart</string>
+    <string name="update_up_to_date">Up to date (v%1$s)</string>
+    <string name="update_failed_retry">Check failed — Retry</string>
+    <string name="update_available_banner">A new version is available on Google Play.</string>
+    <string name="update_release_notes">Release Notes</string>
 </resources>

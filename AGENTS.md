@@ -59,12 +59,14 @@
 | `app/.../utils/GpxGenerator.kt` & `GpxExportHelper.kt` | Streaming batched GPX 1.1 XML builder and `FileProvider` share helper. |
 | `app/.../utils/RoutineExportHelper.kt` | `FileProvider` JSON routine export helper. |
 | `app/.../utils/OfflineTrackParser.kt` | Pure Kotlin JSONL parser for Wear offline track batches. |
-| `app/src/test/.../` | Unit tests: `GpxGeneratorTest.kt`, `RoutineStateMachineTest.kt`, `OfflineTrackParserTest.kt`. |
+| `app/.../update/` | Google Play In-App Updates (`AppUpdateStatus`, `AppUpdateRepository`). |
+| `app/src/test/.../` | Unit tests: `GpxGeneratorTest.kt`, `RoutineStateMachineTest.kt`, `OfflineTrackParserTest.kt`, `AppUpdateRepositoryTest.kt`. |
 | `wear/src/main/java/com/gpsspy/gpstracker/` | Wear OS standalone companion app (`TransformingLazyColumn` + `DashboardViewModel`). |
 | `wear/.../service/WearLocationService.kt` | Wearable foreground location recorder with `OngoingActivity` and JSONL offline buffering. |
 | `wear/.../service/WearOfflineTrackStore.kt` & `WearOfflineTrackSyncer.kt` | Local JSONL track store and Wearable Asset batch uploader. |
 | `gradle/libs.versions.toml` | Centralized Gradle Version Catalog. |
-| `upload_aab_to_play_store.py` | Google Play Console automated AAB deployment script. |
+| `scripts/local_build_check.ps1` | Local build, unit test, Lint, and AAB/APK verification script (Windows PowerShell). |
+| `tools/publish_play_internal.py` | Local build, Play Console upload (`gcloud` impersonation), and GitHub Release sync script (`gh` CLI). |
 
 ---
 
@@ -128,7 +130,7 @@
 ## 4. Safety, Security & Resource Constraints
 
 ### 4.1 Secrets & Environment Management
-- **Keystore Credentials:** Never commit keystores, signing passwords, or `play-console-key.json` into source control. Supply via Gradle project properties (`-Pandroid.signingConfigs.release.storeFile=...`) or environment variables.
+- **Keystore Credentials:** Never commit keystores, `keystore.properties`, signing passwords, or `play-console-key.json` into source control. Supply via `keystore.properties` (git-ignored), Gradle project properties (`-Pandroid.signingConfigs.release.storeFile=...`), or environment variables. Play Console publishing uses `gcloud` service-account impersonation via `tools/publish_play_internal.py`.
 
 ### 4.2 Android Platform & Power Constraints
 - **Foreground Service Policy:** Declare and maintain `FOREGROUND_SERVICE_LOCATION` for both `:app` and `:wear` tracking services.

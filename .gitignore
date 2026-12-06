@@ -38,4 +38,7 @@ google-services.json
 *.tmp
 *.b64
 
+keystore.properties
+*.pem
+__pycache__/
 .kotlin/

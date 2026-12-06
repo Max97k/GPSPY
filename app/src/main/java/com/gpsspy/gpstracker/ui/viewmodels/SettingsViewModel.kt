@@ -3,9 +3,13 @@ package com.gpsspy.gpstracker.ui.viewmodels
 import android.content.Context
 import android.location.Address
 import android.location.Geocoder
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.IntentSenderRequest
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.gpsspy.gpstracker.data.preferences.SettingsRepository
+import com.gpsspy.gpstracker.update.AppUpdateRepository
+import com.gpsspy.gpstracker.update.AppUpdateStatus
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -43,8 +47,11 @@ sealed interface SettingsEvent {
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
+    private val appUpdateRepository: AppUpdateRepository,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
+
+    val appUpdateStatus: StateFlow<AppUpdateStatus> = appUpdateRepository.updateStatus
 
     private val _uiState = MutableStateFlow(SettingsUiState())
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
@@ -73,6 +80,22 @@ class SettingsViewModel @Inject constructor(
     fun updateAnalysisRadius(radius: Float) {
         viewModelScope.launch {
             settingsRepository.updateAnalysisRadius(radius)
+        }
+    }
+
+    fun checkForUpdates(userInitiated: Boolean = true) {
+        viewModelScope.launch {
+            appUpdateRepository.checkForUpdate(userInitiated = userInitiated)
+        }
+    }
+
+    fun startFlexibleUpdate(launcher: ActivityResultLauncher<IntentSenderRequest>): Boolean {
+        return appUpdateRepository.startFlexibleUpdate(launcher)
+    }
+
+    fun completeUpdate() {
+        viewModelScope.launch {
+            appUpdateRepository.completeUpdate()
         }
     }
 

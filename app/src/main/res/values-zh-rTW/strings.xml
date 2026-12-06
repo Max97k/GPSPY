@@ -91,4 +91,16 @@
     <string name="settings_toast_address_not_found">找不到該地址</string>
     <string name="settings_toast_coordinates_not_found">找不到該地址的座標</string>
     <string name="settings_toast_unknown_error">未知錯誤</string>
+    <string name="settings_app_updates">應用程式更新</string>
+    <string name="settings_version_info">目前版本：%1$s</string>
+    <string name="update_check_button">檢查更新</string>
+    <string name="update_checking">檢查更新中…</string>
+    <string name="update_now_button">立即更新</string>
+    <string name="update_downloading">正在下載更新：%1$d%%</string>
+    <string name="update_downloaded">更新已下載完成，重新啟動即可套用</string>
+    <string name="update_restart_button">重新啟動</string>
+    <string name="update_up_to_date">已是最新版本 (v%1$s)</string>
+    <string name="update_failed_retry">檢查失敗，點此重試</string>
+    <string name="update_available_banner">Google Play 已有新版本可用。</string>
+    <string name="update_release_notes">版本更新日誌</string>
 </resources>
