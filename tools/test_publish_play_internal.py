@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 from pathlib import Path
@@ -154,6 +155,64 @@ class PublishPlayInternalTest(unittest.TestCase):
             )
             self.assertEqual(url, "https://github.com/Max97k/GPSPY/releases/tag/v1.2.99")
             self.assertEqual(commands[1][1:4], ["release", "create", "v1.2.99"])
+
+    def test_verify_python_spdx_headers_and_compliance_staging(self) -> None:
+        repo_root = Path(__file__).resolve().parent.parent
+        self.assertGreaterEqual(ppi.verify_python_spdx_headers(repo_root), 2)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sbom = root / "app-sbom.json"
+            wear_sbom = root / "wear-sbom.json"
+            lic = root / "app-artifacts.json"
+            wear_lic = root / "wear-artifacts.json"
+            lic.write_text(json.dumps([{"groupId": "androidx.core"}]), encoding="utf-8")
+            wear_lic.write_text(json.dumps([{"groupId": "androidx.wear"}]), encoding="utf-8")
+
+            valid_app = {
+                "bomFormat": "CycloneDX",
+                "specVersion": "1.6",
+                "metadata": {
+                    "component": {
+                        "group": "com.max97k",
+                        "name": "gpspy",
+                        "version": "1.2.99",
+                        "licenses": [{"license": {"id": "Apache-2.0"}}],
+                    }
+                },
+                "components": [{"name": "core-ktx"}],
+                "dependencies": [{"ref": "root", "dependsOn": []}],
+            }
+            valid_wear = json.loads(json.dumps(valid_app))
+            valid_wear["metadata"]["component"]["name"] = "gpspy-wear"
+
+            sbom.write_text(json.dumps(valid_app), encoding="utf-8")
+            wear_sbom.write_text(json.dumps(valid_wear), encoding="utf-8")
+
+            self.assertEqual(ppi.verify_sbom(sbom, "1.2.99", expected_name="gpspy")["version"], "1.2.99")
+            self.assertEqual(ppi.verify_sbom(wear_sbom, "1.2.99", expected_name="gpspy-wear")["version"], "1.2.99")
+
+            staged = ppi.stage_release_compliance_assets(
+                staging_dir=root / "stage",
+                version_name="1.2.99",
+                sbom_path=sbom,
+                licensee_path=lic,
+                wear_sbom_path=wear_sbom,
+                wear_licensee_path=wear_lic,
+            )
+            self.assertEqual(
+                [p.name for p in staged],
+                [
+                    "gpspy-v1.2.99-sbom.cdx.json",
+                    "gpspy-v1.2.99-licenses.json",
+                    "gpspy-v1.2.99-wear-sbom.cdx.json",
+                    "gpspy-v1.2.99-wear-licenses.json",
+                    "gpspy-v1.2.99-SHA256SUMS.txt",
+                ],
+            )
+            for line in staged[-1].read_text(encoding="utf-8").splitlines():
+                digest, fname = line.split("  ", 1)
+                self.assertEqual(digest, hashlib.sha256((root / "stage" / fname).read_bytes()).hexdigest())
 
 
 if __name__ == "__main__":

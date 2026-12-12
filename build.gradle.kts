@@ -6,4 +6,7 @@ plugins {
     alias(libs.plugins.ksp) apply false
     alias(libs.plugins.room3) apply false
     alias(libs.plugins.versions)
+    alias(libs.plugins.spotless) apply false
+    alias(libs.plugins.licensee) apply false
+    alias(libs.plugins.cyclonedx.bom) apply false
 }

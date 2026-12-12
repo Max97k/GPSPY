@@ -4,6 +4,9 @@ import java.util.Properties
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.spotless)
+    alias(libs.plugins.licensee)
+    alias(libs.plugins.cyclonedx.bom)
 }
 
 android {
@@ -112,4 +115,43 @@ dependencies {
     // Wear Core / Ambient Mode / Ongoing Activity
     implementation(libs.androidx.wear)
     implementation(libs.androidx.wear.ongoing)
+}
+
+spotless {
+    kotlin {
+        target("src/**/*.kt")
+        licenseHeaderFile(rootProject.file("spotless/copyright.kt"))
+    }
+}
+
+licensee {
+    allow("Apache-2.0")
+    allowUrl("https://developer.android.com/studio/terms.html") {
+        because("Android SDK Terms of Service (Google Play Services transitive dependency)")
+    }
+    bundleAndroidAsset = true
+}
+
+tasks.named<org.cyclonedx.gradle.CyclonedxDirectTask>("cyclonedxDirectBom") {
+    includeConfigs = listOf("releaseRuntimeClasspath")
+    projectType = org.cyclonedx.model.Component.Type.APPLICATION
+    componentGroup = "com.max97k"
+    componentName = "gpspy-wear"
+    componentVersion = android.defaultConfig.versionName
+    componentDescription = "GPSPY Wear OS companion app for trajectory tracking"
+    organizationalEntity = org.cyclonedx.model.OrganizationalEntity().apply {
+        name = "Max97k"
+        urls = listOf("https://github.com/Max97k/GPSPY")
+    }
+    licenseChoice = org.cyclonedx.model.LicenseChoice().apply {
+        addLicense(
+            org.cyclonedx.model.License().apply {
+                id = "Apache-2.0"
+                url = "https://www.apache.org/licenses/LICENSE-2.0"
+            }
+        )
+    }
+    includeLicenseText = false
+    jsonOutput = layout.buildDirectory.file("reports/sbom.json")
+    xmlOutput.unsetConvention()
 }

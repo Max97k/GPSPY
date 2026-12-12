@@ -7,6 +7,9 @@ plugins {
     alias(libs.plugins.hilt.android)
     alias(libs.plugins.ksp)
     alias(libs.plugins.room3)
+    alias(libs.plugins.spotless)
+    alias(libs.plugins.licensee)
+    alias(libs.plugins.cyclonedx.bom)
 }
 
 android {
@@ -147,4 +150,47 @@ dependencies {
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
+}
+
+spotless {
+    kotlin {
+        target("src/**/*.kt")
+        licenseHeaderFile(rootProject.file("spotless/copyright.kt"))
+    }
+}
+
+licensee {
+    allow("Apache-2.0")
+    allow("BSD-3-Clause")
+    allowUrl("https://developer.android.com/studio/terms.html") {
+        because("Android SDK Terms of Service (Google Play Services transitive dependency)")
+    }
+    allowUrl("https://developer.android.com/guide/playcore/license") {
+        because("Play Core SDK Terms of Service (Google Play In-App Updates)")
+    }
+    bundleAndroidAsset = true
+}
+
+tasks.named<org.cyclonedx.gradle.CyclonedxDirectTask>("cyclonedxDirectBom") {
+    includeConfigs = listOf("releaseRuntimeClasspath")
+    projectType = org.cyclonedx.model.Component.Type.APPLICATION
+    componentGroup = "com.max97k"
+    componentName = "gpspy"
+    componentVersion = android.defaultConfig.versionName
+    componentDescription = "GPSPY — Offline-first, high-accuracy 3D trajectory tracking app for Android"
+    organizationalEntity = org.cyclonedx.model.OrganizationalEntity().apply {
+        name = "Max97k"
+        urls = listOf("https://github.com/Max97k/GPSPY")
+    }
+    licenseChoice = org.cyclonedx.model.LicenseChoice().apply {
+        addLicense(
+            org.cyclonedx.model.License().apply {
+                id = "Apache-2.0"
+                url = "https://www.apache.org/licenses/LICENSE-2.0"
+            }
+        )
+    }
+    includeLicenseText = false
+    jsonOutput = layout.buildDirectory.file("reports/sbom.json")
+    xmlOutput.unsetConvention()
 }

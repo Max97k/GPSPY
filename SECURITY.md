@@ -1,0 +1,33 @@
+# Security Policy
+
+## Supported Versions
+
+| Version | Supported |
+| :--- | :--- |
+| `1.2.x` | Yes |
+| `< 1.2.0` | No (upgrade to the latest release) |
+
+## Reporting a Vulnerability
+
+Please **do not** report security vulnerabilities through public GitHub issues.
+
+Report vulnerabilities privately through GitHub Security Advisories:
+
+- https://github.com/Max97k/GPSPY/security/advisories/new
+
+Include the affected component, reproduction steps, and potential impact. You should receive an acknowledgment within 7 days.
+
+## Security Scope
+
+- Offline-first Android GPS trajectory tracking app (`:app`, `com.gpsspy.gpstracker`) and Wear OS companion app (`:wear`).
+- Local Room database storage, location permissions, and Wearable Data Layer communication.
+- Third-party dependency supply chain (`CycloneDX` SBOM and `Licensee` license inventory).
+
+## Supply-Chain & License Transparency
+
+Future releases attach machine-verifiable supply-chain and license compliance artifacts to GitHub Releases:
+
+- `gpspy-v<version>-sbom.cdx.json` — CycloneDX 1.6 SBOM covering `:app` (`releaseRuntimeClasspath`).
+- `gpspy-v<version>-wear-sbom.cdx.json` — CycloneDX 1.6 SBOM covering `:wear` (`releaseRuntimeClasspath`).
+- `gpspy-v<version>-licenses.json` — Complete Licensee third-party artifact and SPDX license inventory (also bundled inside the Android AAB at `assets/app/cash/licensee/artifacts.json`).
+- `gpspy-v<version>-SHA256SUMS.txt` — SHA-256 digests for the attached compliance artifacts.

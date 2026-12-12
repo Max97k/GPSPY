@@ -1,3 +1,5 @@
+// Copyright 2026 Max97k
+// SPDX-License-Identifier: Apache-2.0
 package com.gpsspy.gpstracker.data.database.routine
 
 import androidx.room3.Dao

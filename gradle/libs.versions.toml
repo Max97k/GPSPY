@@ -24,6 +24,9 @@ junit = "4.13.2"
 androidxJunit = "1.2.1"
 espressoCore = "3.6.1"
 versionsPlugin = "0.52.0"
+spotless = "8.11.0"
+licensee = "1.14.1"
+cyclonedxBom = "3.6.1"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -68,3 +71,6 @@ hilt-android = { id = "com.google.dagger.hilt.android", version.ref = "hilt" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 room3 = { id = "androidx.room3", version.ref = "room3" }
 versions = { id = "com.github.ben-manes.versions", version.ref = "versionsPlugin" }
+spotless = { id = "com.diffplug.spotless", version.ref = "spotless" }
+licensee = { id = "app.cash.licensee", version.ref = "licensee" }
+cyclonedx-bom = { id = "org.cyclonedx.bom", version.ref = "cyclonedxBom" }
