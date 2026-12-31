@@ -7,11 +7,11 @@
 ![Platform: Android](https://img.shields.io/badge/Platform-Android-3DDC84?style=flat-square&logo=android)
 ![Language: Kotlin](https://img.shields.io/badge/Language-Kotlin-7F52FF?style=flat-square&logo=kotlin)
 ![UI: Jetpack Compose](https://img.shields.io/badge/UI-Jetpack_Compose-4285F4?style=flat-square&logo=android)
-![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square)
+[![授權：All Rights Reserved](https://img.shields.io/badge/License-All_Rights_Reserved-red.svg?style=flat-square)](LICENSE)
 
 <br />
 
-**Open GPS Tracker** 是一款開源 Android 應用程式，專為長時間背景記錄 3D 移動軌跡（包括飛行路徑、徒步健行、開車路線）而設計。它完全支援離線運作，並允許你輕鬆管理與匯出包含完整高度及元數據的標準 GPX 檔案。
+**Open GPS Tracker** 是一款 Android 應用程式，專為長時間背景記錄 3D 移動軌跡（包括飛行路徑、徒步健行、開車路線）而設計。它完全支援離線運作，並允許你輕鬆管理與匯出包含完整高度及元數據的標準 GPX 檔案。
 
 ---
 
@@ -86,4 +86,4 @@
 非常歡迎任何形式的貢獻！請查看 `CONTRIBUTING.md` 了解詳情。
 
 ## 📄 授權條款
-採用 Apache License 2.0 授權。詳情請見 [`LICENSE`](LICENSE) 檔案。
+Copyright (c) 2026 Max97k. 保留所有權利 (All Rights Reserved)。詳情請見 [`LICENSE`](LICENSE) 檔案。

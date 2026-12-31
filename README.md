@@ -7,11 +7,11 @@ An offline-first, high-accuracy 3D trajectory tracking app for Android.
 ![Platform: Android](https://img.shields.io/badge/Platform-Android-3DDC84?style=flat-square&logo=android)
 ![Language: Kotlin](https://img.shields.io/badge/Language-Kotlin-7F52FF?style=flat-square&logo=kotlin)
 ![UI: Jetpack Compose](https://img.shields.io/badge/UI-Jetpack_Compose-4285F4?style=flat-square&logo=android)
-![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square)
+[![License: All Rights Reserved](https://img.shields.io/badge/License-All_Rights_Reserved-red.svg?style=flat-square)](LICENSE)
 
 <br />
 
-**Open GPS Tracker** is an open-source Android application designed for long-term background recording of your 3D movement trajectory (including flight paths, hiking trails, and driving routes). It saves data locally, functions entirely offline, and allows you to easily manage and export standard GPX files containing full altitude and metadata.
+**Open GPS Tracker** is an Android application designed for long-term background recording of your 3D movement trajectory (including flight paths, hiking trails, and driving routes). It saves data locally, functions entirely offline, and allows you to easily manage and export standard GPX files containing full altitude and metadata.
 
 ---
 
@@ -127,4 +127,4 @@ Please read our [CONTRIBUTING.md](CONTRIBUTING.md) for details on the process fo
 
 ## 📄 License
 
-Distributed under the Apache License 2.0. See [`LICENSE`](LICENSE) for more information.
+Copyright (c) 2026 Max97k. All rights reserved. See [`LICENSE`](LICENSE) for more information.
